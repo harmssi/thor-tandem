@@ -1311,8 +1311,8 @@ _APP_BY_TITLE = {
     },
     'chiaki': {
         'emblem': 'chiaki', 'hue': 222, 'accent': '#60a5fa',
-        'short': 'Chiaki', 'headline': 'Chiaki', 'cat': 'PlayStation Remote Play',
-        'desc': 'Verbindet den Thor per Remote Play direkt mit deiner PlayStation 5 oder PlayStation 4.',
+        'short': 'Chiaki-NG', 'headline': 'Chiaki-NG', 'cat': 'PlayStation 5 & 4 Remote Play',
+        'desc': 'Streamt deine PS5 oder PS4 in 1080p 60 Hz HEVC samt DualSense-Touchpad & PS-Taste unten.',
         'prefer_emblem': False,
     },
     'es-de': {

@@ -187,6 +187,34 @@ def flycast(style=None):  # Dreamcast / Naomi / Atomiswave: A = Confirm, B = Can
                        'bind6': '3-:axis2_left', 'bind7': '3+:axis2_right', 'bind8': '4-:axis2_up', 'bind9': '4+:axis2_down'}}
 
 
+def chiaki(style=None):  # Chiaki-NG (PS5 / PS4 Remote Play): Cross = Confirm, Circle = Back, Triangle = Top, Square = Left
+    ok, back, north, west = _faces(style)
+    sdl_map = (
+        f'"Xbox 360 Controller,a:b{IDX[ok]},b:b{IDX[back]},x:b{IDX[west]},y:b{IDX[north]},'
+        'back:b6,guide:b8,start:b7,leftstick:b9,rightstick:b10,leftshoulder:b4,rightshoulder:b5,'
+        'dpup:h0.1,dpright:h0.2,dpdown:h0.4,dpleft:h0.8,'
+        'leftx:a0,lefty:a1,rightx:a3,righty:a4,lefttrigger:a2,righttrigger:a5,platform:Linux"'
+    )
+    return {
+        'controller_mappings': {
+            r'1\vidpid': '0x045e:0x028e',
+            r'1\controller_mapping': sdl_map,
+            'size': '1',
+        },
+        'settings': {
+            'resolution_local_ps5': '1080p',
+            'fps_local_ps5': '60',
+            'codec_local_ps5': 'h265',
+            'hw_decoder': 'auto',
+            'render_backend': 'vulkan',
+            'window_type': 'Fullscreen',
+            'mouse_touch_enabled': 'true',
+            'keyboard_enabled': 'true',
+            'allow_joystick_background_events': 'true',
+        },
+    }
+
+
 def _cemu_xml(style=None):
     ok, back, north, west = _faces(style)
     # SDL GameController button IDs in Cemu: 0=A(South), 1=B(East), 2=X(West), 3=Y(North), 4=Back, 6=Start, 7=LS, 8=RS, 9=LB, 10=RB, 11..14=DPad
@@ -246,6 +274,7 @@ SPECS = [
     ('Azahar', '.config/azahar-emu/qt-config.ini', '.config/azahar-emu', '=', azahar),
     ('Eden', '.config/eden/qt-config.ini', '.config/eden', '=', eden),
     ('Flycast', '.var/app/org.flycast.Flycast/config/flycast/mappings/SDL_Xbox 360 Controller.cfg', '.var/app/org.flycast.Flycast/config/flycast', ' = ', flycast),
+    ('Chiaki-NG', '.var/app/io.github.streetpea.Chiaki4deck/config/Chiaki/Chiaki.conf', '.var/app/io.github.streetpea.Chiaki4deck/config/Chiaki', '=', chiaki),
 ]
 
 
@@ -369,7 +398,7 @@ def table(style=None):
         _row('Tandem', 'Ein-/Aus-Menü', 'Ein-Taste (halten)', 'überall'),
         _row('Einheitlich in allen Systemen', f'Bestätigen: {ok_lbl} · Zurück: {back_lbl}', 'A / B / X / Y', 'in allen Emulatoren'),
         _row('Einheitlich in allen Systemen', uni_desc, 'A / B / X / Y', 'Nintendo, PlayStation, PSP, Dreamcast, Wii, Wii U, Switch, 3DS, DS'),
-        _row('Einheitlich in allen Systemen', ps_desc, 'A / B / X / Y', 'DuckStation (PS1), ARMSX2 (PS2), PPSSPP (PSP)'),
+        _row('Einheitlich in allen Systemen', ps_desc, 'A / B / X / Y', 'DuckStation (PS1), ARMSX2 (PS2), PPSSPP (PSP), Chiaki-NG (PS5/PS4)'),
         _row('Einheitlich in allen Systemen', 'Wii Nunchuk auf linkem Stick, Zeiger auf rechtem Stick, Z/B auf L2/R2', 'Sticks, L2/R2', 'Dolphin (Wii)'),
         _row('Hotkeys', 'Spiel beenden', 'Select + Start', 'RetroArch, DuckStation, PS2, Dolphin, PPSSPP, Switch'),
         _row('Hotkeys', 'Schnellspeichern', 'Select + R1', 'RetroArch, DuckStation, PS2, Dolphin, PPSSPP'),

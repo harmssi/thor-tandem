@@ -130,6 +130,7 @@ FLATPAK_TRACKED = (
     ('org.flycast.Flycast', 'Flycast (Dreamcast)'),
     ('io.github.strikerx3.ymir', 'Ymir (Saturn)'),
     ('org.scummvm.ScummVM', 'ScummVM'),
+    ('io.github.streetpea.Chiaki4deck', 'Chiaki-NG (PS5 Remote Play)'),
     ('io.mpv.Mpv', 'mpv Media'),
 )
 

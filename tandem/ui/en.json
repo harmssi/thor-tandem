@@ -161,7 +161,7 @@
     "ffmpeg nicht gefunden.": "ffmpeg not found.",
     "Noch keine 30s-Szenen im Puffer (Replay-Puffer einschalten und kurz spielen).": "No 30s scenes in buffer yet (enable Replay Buffer and play briefly).",
     "Clip konnte nicht zusammengesetzt werden.": "Clip could not be assembled.",
-    "Karte": "Map",
+    "Karte": "Card",
     "Inventar": "Inventory",
     "Tagebuch": "Journal",
     "Charakter": "Character",
@@ -280,7 +280,7 @@
     "Cover": "Cover",
     "Speicher-Bereinigung": "Storage cleanup",
     "Stick-Modus (Bifrost)": "Stick mode (Bifrost)",
-    "Spiel-Farbe": "Game colour",
+    "Spiel-Farbe": "Game Color",
     "Ambilight": "Ambilight",
     "Temp": "Temp",
     "Fest": "Static",
@@ -326,7 +326,7 @@
     "Hybrid · DE": "Hybrid · DE",
     "🔊 Vorlesen": "🔊 Speak",
     "Sprachen": "Languages",
-    "Vollbild": "Full screen",
+    "Vollbild": "Fullscreen",
     "Dialog unten": "Bottom dialogue",
     "Dialog oben": "Top dialogue",
     "⊞ Eigener Rahmen": "⊞ Custom region",
@@ -801,7 +801,6 @@
     "Freier Platz.": "Free space.",
     "Speicher": "Storage",
     "Intern": "Internal",
-    "Karte": "Card",
     "Die installierte Version.": "The installed version.",
     "Nach Update suchen": "Check for updates",
     "Fragt die Update-Quelle nach einer neuen Version. Installiert wird erst auf Wunsch.": "Asks the update source for a new version. Nothing is installed until you ask.",
@@ -937,7 +936,6 @@
     "Puffert …": "Buffering …",
     "Läuft oben": "Playing on top",
     "Die Warteschlange ist leer.": "The queue is empty.",
-    "Stopp": "Stop",
     "Leeren": "Clear",
     "Kanäle": "Channels",
     "Verlauf": "History",
@@ -1309,7 +1307,6 @@
     "BEREIT": "READY",
     "⏸ Pause": "⏸ Pause",
     "▶ Abspielen": "▶ Play",
-    "■ Stopp": "■ Stop",
     "Keine Musikdateien in ~/Music oder auf der Karte (Music/) gefunden.": "No music files found in ~/Music or on the card (Music/).",
     "Datei nicht gefunden.": "File not found.",
     "wpctl fehlt": "wpctl missing",
@@ -1329,7 +1326,6 @@
     "Warte auf zweiten Spielbildschirm …": "Waiting for second game screen …",
     "Sobald das Spiel läuft, erscheint hier der untere Touchscreen live mit Finger-Bedienung.": "Once the game runs, the bottom touchscreen appears live here with finger input.",
     "TOUCHPAD · TIPPEN = KLICK": "TOUCHPAD · TAP = CLICK",
-    "Vollbild": "Fullscreen",
     "Linksklick": "Left click",
     "Halten / Ziehen": "Hold / Drag",
     "Rechtsklick": "Right click",
@@ -1656,7 +1652,6 @@
     "GPU Auto": "GPU Auto",
     "680 Max": "680 Max",
     "Lüfter Auto": "Fan Auto",
-    "Spiel-Farbe": "Game Color",
     "Zufallsspiel": "Random Game",
     "Zufall": "Random",
     "Keine Spiele gefunden.": "No games found.",
@@ -1726,7 +1721,6 @@
     "Vorheriger Turnip-Treiber wiederhergestellt.": "Previous Turnip driver restored.",
     "Peanuts Native ist nicht installiert": "Peanuts Native is not installed",
     "Switch Nativ (Banana & Peanuts)": "Switch Native (Banana & Peanuts)",
-    "Switch Nativ": "Switch Native",
     "Native Switch-Engines": "Native Switch Engines",
     "Jetzt umwandeln": "Convert now",
     "Nativ AOT": "Native AOT",
@@ -1796,7 +1790,20 @@
     "EmulationStation Desktop Edition für zusätzliche Metadaten- und Boxart-Verwaltung.": "EmulationStation Desktop Edition for additional metadata and box art management.",
     "Natives ARM64-Minecraft mit Modpacks, Shadern und Controller-Unterstützung.": "Native ARM64 Minecraft with modpacks, shaders and controller support.",
     "Lädt und installiert die aktuelle ARM64-Version automatisch im Hintergrund.": "Downloads and installs the latest ARM64 version automatically in the background.",
-    "Startet die Anwendung auf dem oberen Bildschirm des AYN Thor.": "Launches the application on the AYN Thor's top screen."
+    "Startet die Anwendung auf dem oberen Bildschirm des AYN Thor.": "Launches the application on the AYN Thor's top screen.",
+    "Noch keine PS5 in Chiaki-NG gekoppelt.": "No PS5 paired in Chiaki-NG yet.",
+    "PS-Taste": "PS Button",
+    "PS Halten": "Hold PS",
+    "Touchpad": "Touchpad",
+    "Create": "Create",
+    "Stream-Menü": "Stream Menu",
+    "PS5 wecken": "Wake PS5",
+    "Touchpad-Klick": "Touchpad Click",
+    "Wischen halten": "Hold Swipe",
+    "DUALSENSE TOUCHPAD · WISCHEN & TIPPEN": "DUALSENSE TOUCHPAD · SWIPE & TAP",
+    "● CHIAKI-NG · PS5 REMOTE PLAY": "● CHIAKI-NG · PS5 REMOTE PLAY",
+    "Streamt deine PS5 oder PS4 in 1080p 60 Hz HEVC samt DualSense-Touchpad & PS-Taste unten.": "Streams your PS5 or PS4 in 1080p 60 Hz HEVC with DualSense touchpad & PS button below.",
+    "PlayStation 5 & 4 Remote Play": "PlayStation 5 & 4 Remote Play"
   },
   "rules": [
     [
@@ -2998,6 +3005,14 @@
     [
       "^Ungültiges Turnip-Paket: (.+)$",
       "Invalid Turnip package: \\1"
+    ],
+    [
+      "PS5-Aufwecksignal gesendet \\((.+)\\)\\.",
+      "PS5 wake signal sent ({1})."
+    ],
+    [
+      "PS5-Aufwecken fehlgeschlagen: (.+)",
+      "PS5 wake failed: {1}"
     ],
     [
       "(.+) · (.+)",

@@ -1418,7 +1418,7 @@ class CompanionDecksAndGameMenuTest(unittest.TestCase):
         self.assertEqual(d_deck.sub.tab, 2)
         d_deck.close()
 
-        # PC-Stream deck (Moonlight / Chiaki)
+        # PC-Stream deck (Moonlight / Chiaki-NG)
         w.RUN = {'id': 'app3', 't': 'Moonlight', 's': 'app', 'emu': 'Moonlight', 'since': int(time.time())}
         p_deck = pcstream.Deck(w)
         hp = render(p_deck, 'pcstream-pad')
@@ -1427,6 +1427,12 @@ class CompanionDecksAndGameMenuTest(unittest.TestCase):
         render(p_deck, 'pcstream-kb')
         self.assertGreater(len(w.kb_keys), 25)
         p_deck.close()
+
+        w.RUN = {'id': 'app4', 't': 'Chiaki-NG', 's': 'app', 'emu': 'Chiaki-NG', 'since': int(time.time())}
+        ps_deck = pcstream.Deck(w)
+        hps = render(ps_deck, 'pcstream-ps5')
+        self.assertTrue({'pc_kb', 'ps_wake', 'macro:PS-Taste', 'macro:PS Halten', 'macro:Touchpad', 'macro:Stream-Menü', 'mbtn:Touchpad-Klick'} <= set(hps))
+        ps_deck.close()
 
         # Redesigned Thor Quick Menu (FPS-Fenster + Quick Game Switcher) + Library Stats page
         w.RUN = {'id': 'g1', 't': 'Chrono Trigger', 's': 'sfc', 'emu': 'RetroArch', 'since': int(time.time()) - 120}

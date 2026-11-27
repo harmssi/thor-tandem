@@ -144,7 +144,7 @@ PORT_ART = {'halflife': 70, 'opfor': 50, 'bshift': 130, 'aok': 221380, 'ra2': 22
 DECK_SOCKET = Path(os.environ.get('XDG_RUNTIME_DIR') or STATE) / 'tandem-deck.sock'
 # Apps offered in the Apps tab when installed: (label, kind, target, args)
 APPS = [('Firefox', 'cmd', 'firefox', ()), ('Heroic', 'cmd', 'heroic', ('--no-sandbox',)), ('ES-DE', 'appimage', 'ES-DE*.AppImage', ()),
-        ('Moonlight', 'flatpak', 'com.moonlight_stream.Moonlight', ()), ('Chiaki', 'flatpak', 'io.github.streetpea.Chiaki4deck', ()),
+        ('Moonlight', 'flatpak', 'com.moonlight_stream.Moonlight', ()), ('Chiaki-NG', 'flatpak', 'io.github.streetpea.Chiaki4deck', ()),
         ('RetroArch', 'flatpak', RA_REF, ()), ('PokeDaisy', 'cmd', '.local/opt/pokedaisy/pokedaisy-run', ()),
         ('Prism Launcher', 'flatpak', 'org.prismlauncher.PrismLauncher', ())]
 # Media apps: mpv (Flathub io.mpv.Mpv) plays full screen on top, the app's deck (ui/decks/<deck>.py) browses and steers it
@@ -154,7 +154,7 @@ YT_FORMAT = 'bv*[height<=1080][vcodec^=avc1]+ba[acodec^=mp4a]/bv*[height<=1080]+
 MPV_ARGS = ('--gpu-context=x11egl', '--idle=yes', '--force-window=yes', '--fullscreen', '--image-display-duration=inf', f'--input-ipc-server={MEDIA_SOCKET}', '--hwdec=v4l2m2m-copy', '--ytdl=yes', '--ytdl-format=' + YT_FORMAT,  # yt-dlp only when a direct load fails (YouTube pages)
             '--really-quiet', '--script-opts=osc-idlescreen=no', '--cache=yes', '--demuxer-max-bytes=150MiB', '--sub-auto=no')  # quiet: no addresses in launch.log
 MEDIA_APPS = {'YouTube': 'youtube', 'Plex': 'plex', 'Aufnahmen': 'gallery'}
-PCSTREAM_APPS = {'Moonlight', 'Chiaki'}
+PCSTREAM_APPS = {'Moonlight', 'Chiaki', 'Chiaki-NG'}
 APPS += [(name, 'flatpak', 'io.mpv.Mpv', MPV_ARGS) for name in MEDIA_APPS]
 def steam_apps(path):
     """Names, kinds and install folders from Steam's appinfo.vdf (binary). Only the first 'name', 'type' and 'installdir'
@@ -1356,6 +1356,10 @@ class Tandem:
                         env = {**os.environ, 'DISPLAY': os.environ.get('DISPLAY') or ':0',
                                'WAYLAND_DISPLAY': os.environ.get('WAYLAND_DISPLAY') or 'gamescope-0',
                                'XDG_RUNTIME_DIR': os.environ.get('XDG_RUNTIME_DIR') or f'/run/user/{os.getuid()}'}
+                    if label in ('Chiaki', 'Chiaki-NG', 'Moonlight'):
+                        env = {**os.environ, 'DISPLAY': os.environ.get('DISPLAY') or ':0',
+                               'XDG_RUNTIME_DIR': os.environ.get('XDG_RUNTIME_DIR') or f'/run/user/{os.getuid()}',
+                               'SDL_VIDEO_MINIMIZE_ON_FOCUS_LOSS': '0'}
                     if opt.get('framegen'):
                         frame_gen(True)
                     elif label in ('BananaNative', 'PeanutsNative') and 'framegen' not in opt:
@@ -3567,7 +3571,7 @@ def x11(display=None):
     return lib, dpy
 
 
-def x_press_code(code, mods=(), display=b':0'):
+def x_press_code(code, mods=(), display=b':0', hold_ms=0):
     """Inject an evdev keycode (1..127) + optional modifiers straight into :0's Xwayland via XTestFakeKeyEvent.
     More reliable than /dev/uinput when dual gamescope instances are active because it always targets the top screen."""
     import ctypes
@@ -3584,6 +3588,9 @@ def x_press_code(code, mods=(), display=b':0'):
         for m in held:
             xtst.XTestFakeKeyEvent(dpy, m, 1, 0)
         xtst.XTestFakeKeyEvent(dpy, kc, 1, 0)
+        if hold_ms and int(hold_ms) > 0:
+            lib.XSync(dpy, 0)
+            time.sleep(min(1.5, max(0.02, int(hold_ms) / 1000.0)))
         xtst.XTestFakeKeyEvent(dpy, kc, 0, 0)
         for m in reversed(held):
             xtst.XTestFakeKeyEvent(dpy, m, 0, 0)
@@ -3593,6 +3600,45 @@ def x_press_code(code, mods=(), display=b':0'):
         return False
     finally:
         lib.XCloseDisplay(dpy)
+
+
+def ps_wakeup(data=None):
+    """Wake a registered PS5 or PS4 from Rest Mode via Chiaki-NG's native wakeup command."""
+    conf = HOME / '.var/app/io.github.streetpea.Chiaki4deck/config/Chiaki/Chiaki.conf'
+    host = str((data or {}).get('host') or load_config().get('ps5_host') or '').strip()
+    reg_key = str((data or {}).get('regist_key') or '').strip()
+    is_ps4 = False
+    if conf.is_file():
+        try:
+            txt = conf.read_text(encoding='utf-8', errors='replace')
+            if not reg_key:
+                m = re.search(r'(?m)^1\\rp_regist_key=(.+)$', txt)
+                if m:
+                    raw_val = m.group(1).strip()
+                    if raw_val.startswith('@ByteArray(') and raw_val.endswith(')'):
+                        raw_val = raw_val[11:-1]
+                    reg_key = raw_val.split('\\x00', 1)[0].strip('"')
+            if not host:
+                mh = re.search(r'(?m)^1\\host=(.+)$', txt)
+                if mh:
+                    host = mh.group(1).strip().strip('"')
+            mt = re.search(r'(?m)^1\\target=(\d+)\s*$', txt)
+            if mt and int(mt.group(1)) < 1000000:
+                is_ps4 = True
+        except OSError:
+            pass
+    if not reg_key:
+        return {'error': 'Noch keine PS5 in Chiaki-NG gekoppelt.'}
+    if not host:
+        host = '255.255.255.255'
+    cmd = ['flatpak', 'run', 'io.github.streetpea.Chiaki4deck', 'wakeup', '-4' if is_ps4 else '-5', '-h', host, '-r', reg_key]
+    try:
+        env = {**os.environ, 'DISPLAY': os.environ.get('DISPLAY') or ':0',
+               'XDG_RUNTIME_DIR': os.environ.get('XDG_RUNTIME_DIR') or f'/run/user/{os.getuid()}'}
+        subprocess.run(cmd, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+        return {'ok': True, 'text': f'PS5-Aufwecksignal gesendet ({host}).'}
+    except Exception as exc:
+        return {'error': f'PS5-Aufwecken fehlgeschlagen: {exc}'}
 
 
 def x_type_char(ch, display=b':0'):
@@ -4615,13 +4661,18 @@ def handler(tandem):
                         x_press_code(28) or KEYBOARD.press(28, [])
                     return self.send(200, res_k)
                 code = data.get('code')
+                hold_ms = min(1500, max(0, int(data['hold_ms']))) if isinstance(data.get('hold_ms'), (int, float)) else 0
                 mods, text = [m for m in data.get('mods', []) if isinstance(m, str)], data.get('text')
                 if 'altgr' in mods and isinstance(text, str) and len(text) == 1 and is_wine:
                     return self.send(200, paste(text))
-                if not tandem.dry and not ({'ctrl', 'alt'} & set(mods)) and isinstance(text, str) and len(text) == 1 and text != ' ' and x_type_char(text):
+                if not hold_ms and not tandem.dry and not ({'ctrl', 'alt'} & set(mods)) and isinstance(text, str) and len(text) == 1 and text != ' ' and x_type_char(text):
                     return self.send(200, {'ok': True})
-                if not tandem.dry and isinstance(code, int) and x_press_code(code, mods):
-                    return self.send(200, {'ok': True})
+                if not tandem.dry and isinstance(code, int):
+                    if hold_ms > 50:
+                        threading.Thread(target=x_press_code, args=(code, mods, b':0', hold_ms), daemon=True).start()
+                        return self.send(200, {'ok': True})
+                    if x_press_code(code, mods):
+                        return self.send(200, {'ok': True})
                 return self.send(200, KEYBOARD.press(code if isinstance(code, int) else 0, mods))
             if path == '/api/ai_window':
                 return self.send(200, ai_window_act(tandem, str(data.get('action') or 'toggle')))
@@ -4766,6 +4817,8 @@ def handler(tandem):
             if path == '/api/wol':
                 mac = str(data.get('mac') or load_config().get('wol_mac') or '')
                 return self.send(200, telemetry.wake_on_lan(mac))
+            if path == '/api/ps_wake':
+                return self.send(200, ps_wakeup(data))
             if path == '/api/locate':
                 res = telemetry.locator_ping()
                 tandem.publish('toast', {'text': res['text']})
