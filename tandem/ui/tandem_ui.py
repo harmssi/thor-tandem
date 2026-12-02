@@ -32,6 +32,7 @@ import screensaver  # noqa: E402  dual-screen OLED screensaver showcase
 screensaver.ui = sys.modules[__name__]
 import iisu_fx  # noqa: E402  iiSU x Cocoon 3D showcase, Hinge-Bridge, Liquid Glass, Spring & Pods
 iisu_fx.ui = sys.modules[__name__]
+import dock_cockpit  # noqa: E402  Desk Dock Cockpit when external monitor is connected or toggled
 import lang  # noqa: E402  English texts (config lang 'en')
 import qr  # noqa: E402  pure-Python QR code renderer for phone sign-in
 
@@ -437,6 +438,8 @@ class Tandem(QRasterWindow):
         self.S, self.RUN, self.BATT, self.SET, self.CFG = {'tab': 0, 'sys': None, 'i': 0}, None, None, {'bt': None, 'bb': None, 'vol': None}, {}
         self.ACH = self.PAIR = self.SYS = self.PROMPT = self.CONFIRM = self.OSD = self.SETUP = self.QUICK = self.REC = self.SAVES = self.SYSBK = self.UPDC = None
         self.GAME_MENU, self.DOCK = None, None
+        self.DOCK_COCKPIT_HIDE, self.DOCK_COCKPIT_FORCE = False, False
+        self.STAGE_PV = {}
         self.DOZE, self.MUTED, self.POWER_OPEN, self.PROMPT_OPEN, self.power_i = False, False, False, False, 0
         self.kb_rc, self.kb_pad = (1, 0), False
         self.kb_keys, self.kb_down, self.kb_flash = [], None, None
@@ -501,7 +504,9 @@ class Tandem(QRasterWindow):
         def work():
             try: reply = json.loads(fetch(path, data))
             except (OSError, ValueError): reply = None
-            if then: self.result.emit(then, reply)
+            if then:
+                try: self.result.emit(then, reply)
+                except RuntimeError: pass
         threading.Thread(target=work, daemon=True).start()
 
     def post(self, path, data=None, then=None): self.call(path, data or {}, then)
@@ -569,6 +574,8 @@ class Tandem(QRasterWindow):
             if self._cfg_seq == seq and s.get('config'):
                 self.CFG = s['config']
             self.BT_AUDIO = s.get('bt_audio')
+            if s.get('dock') is not None:
+                self.DOCK = s['dock']
             self.DOZE, self.MUTED = bool(s.get('doze')), bool(s.get('muted'))
             if s.get('power') and not self.POWER_OPEN: self.power_i = 0
             self.POWER_OPEN = bool(s.get('power'))
@@ -710,7 +717,12 @@ class Tandem(QRasterWindow):
             if self.side == 'bottom':
                 self.ask_shrink_android(int(m.get('gib') or 8))
             return self.update()
-        if kind == 'dock': self.DOCK = m.get('dock'); return self.update()
+        if kind == 'dock':
+            prev_dc = bool((self.DOCK or {}).get('connected'))
+            self.DOCK = m.get('dock')
+            if bool((self.DOCK or {}).get('connected')) != prev_dc:
+                self.DOCK_COCKPIT_HIDE = False
+            return self.update()
         if kind == 'quick':  # the Thor key: its menu lives on the bottom screen
             if self.side == 'bottom': self.wake(); quick_view.toggle(self)
             return
@@ -950,6 +962,10 @@ class Tandem(QRasterWindow):
             cname = S['sys'][4:]
             cset = set((L.get('collections') or {}).get(cname) or [])
             return self._sort_games(g for g in games if g['id'] in cset and g['id'] not in hidden)
+        if isinstance(S['sys'], str) and S['sys'].startswith('bl:'):
+            bst = S['sys'][3:]
+            bmap = L.get('backlog') or {}
+            return self._sort_games(g for g in games if bmap.get(g['id']) == bst and g['id'] not in hidden)
         if S['sys']:
             return self._sort_games(g for g in games if g['s'] == S['sys'] and g['id'] not in hidden)
         if S['tab'] == 0:
@@ -965,6 +981,13 @@ class Tandem(QRasterWindow):
             sys_items = [{'id': 'sys:' + s, 't': v['name'], 's': s, 'kind': 'sys', 'n': v['n'], 'cover': v.get('cover'), 'hero': v.get('hero'), 'logo': v.get('logo')}
                          for s, v in L['systems'].items()]
             col_items = []
+            bmap = L.get('backlog') or {}
+            for bst, blbl in (('playing', '▶ Spiele gerade'), ('queue', '📌 Warteliste'), ('beaten', '🏆 Durchgespielt')):
+                bcnt = sum(1 for g in games if bmap.get(g['id']) == bst and g['id'] not in hidden)
+                if bcnt:
+                    bsmp = next((g for g in games if bmap.get(g['id']) == bst and g.get('cover')), None)
+                    col_items.append({'id': 'bl:' + bst, 't': blbl, 's': 'bl:' + bst, 'kind': 'sys', 'n': bcnt,
+                                      'cover': bsmp.get('cover') if bsmp else None, 'hero': bsmp.get('hero') if bsmp else None})
             for cname, gids in sorted((L.get('collections') or {}).items()):
                 cnt = sum(1 for g in games if g['id'] in set(gids) and g['id'] not in hidden)
                 if cnt:
@@ -988,6 +1011,8 @@ class Tandem(QRasterWindow):
         s = it['s']
         if s == '_hidden': return 'Ausgeblendet'
         if isinstance(s, str) and s.startswith('col:'): return s[4:]
+        if isinstance(s, str) and s.startswith('bl:'):
+            return {'playing': 'Spiele gerade', 'queue': 'Warteliste', 'beaten': 'Durchgespielt', 'paused': 'Pausiert'}.get(s[3:], s[3:])
         if s == 'steam' and it.get('store'): return it['store']
         return 'Steam' if s == 'steam' else 'App' if s == 'app' else 'Linux-Shell' if s == 'term' else (self.L['systems'].get(s) or {'name': s})['name']
 
@@ -1311,6 +1336,12 @@ class Tandem(QRasterWindow):
                      lambda: self.post('api/collection', {'a': 'pin', 'id': gid})))
         is_fav = gid in (L.get('fav') or [])
         rows.append(('Favorit', '★ Ja' if is_fav else 'Nein', lambda: self.post('api/fav', {'id': gid})))
+        bl_states = [('', 'Kein Status'), ('playing', '▶ Spiele gerade'), ('queue', '📌 Warteliste'), ('beaten', '🏆 Durchgespielt'), ('paused', '⏸ Pausiert')]
+        cur_bl = str((L.get('backlog') or {}).get(gid) or '')
+        bl_ids = [x[0] for x in bl_states]
+        nxt_bl = bl_ids[(bl_ids.index(cur_bl) + 1) % len(bl_ids)] if cur_bl in bl_ids else 'playing'
+        bl_lbl = dict(bl_states).get(cur_bl, 'Kein Status')
+        rows.append(('Status (Backlog)', bl_lbl, lambda nb=nxt_bl: self.post('api/backlog', {'id': gid, 'state': nb})))
         rows.append(('🎨 Cover & Bild wählen', '', lambda: self._open_art_picker(g)))
         if s not in ('steam', 'port', 'app', 'term') and not g.get('native_engine'):
             rows.append(('🧩 ROM-Patch anwenden (IPS/BPS)', '', lambda: self._open_patch_picker(g)))
@@ -2395,6 +2426,12 @@ class Tandem(QRasterWindow):
                         + ([fact('Zuletzt', ago(played['last']))] if played.get('last') else [])
                         + ([fact('Spielzeit', hours(played['secs']))] if played.get('secs') else [])
                         + ([fact('Laufzeit', it['native_engine'])] if it.get('native_engine') else [fact('Emulator', sysinfo.get('emu') or 'fehlt')] if sysinfo else [])
+                        + ([[({'playing': ('▶ Spiele gerade', LIVE), 'queue': ('📌 Warteliste', QColor('#38bdf8')),
+                               'beaten': ('🏆 Durchgespielt', QColor('#facc15')), 'paused': ('⏸ Pausiert', QColor('#fb923c'))}[(L.get('backlog') or {})[it['id']]][0],
+                              mv,
+                              {'playing': ('▶ Spiele gerade', LIVE), 'queue': ('📌 Warteliste', QColor('#38bdf8')),
+                               'beaten': ('🏆 Durchgespielt', QColor('#facc15')), 'paused': ('⏸ Pausiert', QColor('#fb923c'))}[(L.get('backlog') or {})[it['id']]][1])]]
+                           if (L.get('backlog') or {}).get(it['id']) in ('playing', 'queue', 'beaten', 'paused') else [])
                         + ([[('★ Favorit', mv, FOCUS)]] if it['id'] in L['fav'] else []))
             miss = sysinfo.get('missing') if sysinfo and not P and not it.get('native_engine') else None
             if P: hints = [('B', 'Beenden (unten bestätigen)')]
@@ -2405,8 +2442,31 @@ class Tandem(QRasterWindow):
                         ([('X', 'Beenden')] if held else []) + [('B', 'Suche beenden' if self.S.get('q') else 'Zurück')] + ([] if not can_opt else [('Y', 'Favorit'), ('+', 'Optionen')]) + \
                         ([] if self.S['tab'] == 3 else [('−', 'Suche')])
         has_moment = bool(it and not P and it.get('moment'))
+        has_preview = False
         shot_src = it.get('moment') if has_moment else (it.get('shot') if it and not P else None)
         sw, sh = (round(29.0 * u), round(16.3 * u)) if has_moment else (round(26.5 * u), round(14.9 * u))
+        if (it and not P and not it.get('kind') and it.get('s') not in ('app', 'term')
+                and self.CFG.get('stage_video', True) and hero['key'] == it['id']
+                and time.time() - hero['kt'] >= 1.15 and not self.kinetic and self.stage_drag is None):
+            now_pv = time.time()
+            pv = self.STAGE_PV.get(it['id'])
+            if pv is None or (pv.get('loading') and now_pv - pv.get('asked', 0) > 1.8 and pv.get('tries', 0) < 4):
+                tries = (pv or {}).get('tries', 0) + 1
+                self.STAGE_PV[it['id']] = {'frames': [], 'fps': 4, 'loading': True, 'asked': now_pv, 'tries': tries}
+                from urllib.parse import quote as _qpv
+                gid_pv = it['id']
+                self.call(f'api/stage_preview?id={_qpv(gid_pv)}',
+                          then=lambda r, g_id=gid_pv: isinstance(r, dict) and self.STAGE_PV.update({
+                              g_id: {**r, 'asked': time.time(), 'tries': tries}}))
+            elif pv and pv.get('frames'):
+                f_list = pv['frames']
+                fps_pv = max(1, int(pv.get('fps') or 4))
+                f_tok = f_list[int((now_pv - hero['kt']) * fps_pv) % len(f_list)]
+                shot_src = f_tok
+                has_preview = True
+                sw, sh = round(29.0 * u), round(16.3 * u)
+                if os.environ.get('QT_QPA_PLATFORM') != 'offscreen':
+                    QTimer.singleShot(int(1000 / fps_pv), self.update)
         shot = self.images.get(shot_src, sw, sh, True) if shot_src else False
         is_app_card = bool(it and not P and it.get('s') in ('app', 'term'))
         use_3d = bool(it and not P and self.CFG.get('showcase_3d', True) and not it.get('kind')
@@ -2462,7 +2522,7 @@ class Tandem(QRasterWindow):
         if is_app_card:
             iisu_fx.draw_app_showcase(self, p, it, t)
         elif use_3d:
-            iisu_fx.draw_3d_showcase(self, p, it, t, has_moment, shot if shot else None)
+            iisu_fx.draw_3d_showcase(self, p, it, t, has_moment or has_preview, shot if shot else None, is_preview=has_preview)
         elif shot:
             smove = 0 if self.CFG.get('motion') == 'reduced' else (1 - t) * 1.4 * u
             srect = QRectF(W - 3.8 * u - sw + smove, H - 4.2 * u - sh, sw, sh)
@@ -2470,15 +2530,15 @@ class Tandem(QRasterWindow):
             for k, a in ((1.4, .18), (.7, .28)): self.box(p, srect.adjusted(-k * u, -k * u + .65 * u, k * u, k * u + .65 * u), sr + k * u, rgba(0, 0, 0, a * t))
             sbrush = QBrush(shot)
             sbrush.setTransform(sbrush.transform().translate(srect.x(), srect.y()))
-            self.box(p, srect, sr, sbrush, faded(FOCUS, .45) if has_moment else rgba(255, 255, 255, .18), 1.3 if has_moment else 1.0)
-            if has_moment:
-                blbl = '● Zuletzt im Spiel'
+            self.box(p, srect, sr, sbrush, faded(LIVE if has_preview else FOCUS, .50) if (has_moment or has_preview) else rgba(255, 255, 255, .18), 1.3 if (has_moment or has_preview) else 1.0)
+            if has_moment or has_preview:
+                blbl = '▶ Gameplay-Vorschau' if has_preview else '● Zuletzt im Spiel'
                 bf = ('u', 1.25, 700, .03)
                 bw = self.width_of(blbl, bf) + 2.2 * u
                 bh = 2.5 * u
                 brect = QRectF(srect.x() + 1.0 * u, srect.y() + 1.0 * u, bw, bh)
                 self.capsule(p, brect, rgba(10, 11, 18, .82), rgba(255, 255, 255, .18))
-                self.text(p, blbl, brect.x(), brect.y(), bf, FOCUS, bw, 1, bh / (1.25 * u))
+                self.text(p, blbl, brect.x(), brect.y(), bf, LIVE if has_preview else FOCUS, bw, 1, bh / (1.25 * u))
             self.hit(srect, lambda: self.post('api/uikey', {'a': 'ok'}), name='pad:shot')
         p.setOpacity(1)
         self.draw_confirm(p)
@@ -2671,6 +2731,11 @@ class Tandem(QRasterWindow):
             return act(c['yes'], lambda: (self.unconfirm(), c['run']()), x0 + half + 1.4 * u, half, True)
         if self.GAME_MENU and not P:
             return self.draw_game_menu(p)
+        if not self.SETUP and (
+            ((self.DOCK or {}).get('connected') and self.CFG.get('dock_cockpit', True) and not self.DOCK_COCKPIT_HIDE)
+            or self.DOCK_COCKPIT_FORCE
+        ):
+            return dock_cockpit.draw_dock_cockpit(self, p)
         if P and (RUN['s'] == 'term' or RUN.get('keys')):  # keys: YouTube browser login or Battle.net launcher
             ai_auth = getattr(self, 'AI_AUTH', None) or {}
             if RUN['s'] == 'term' and ai_auth.get('open'):
@@ -3213,6 +3278,15 @@ class Tandem(QRasterWindow):
             pr = QRectF(rect.right() - .8 * u - pw, rect.y() + .8 * u, pw, 2.0 * u)
             self.capsule(p, pr, faded(FOCUS, .92))
             self.text(p, 'PIN', pr.x(), pr.y(), pf, INK, pw, 1, 2.0 / 1.12)
+        elif not badge and not x.get('kind') and (self.L.get('backlog') or {}).get(x['id']) in ('playing', 'queue', 'beaten', 'paused'):
+            bl_st = (self.L.get('backlog') or {})[x['id']]
+            bl_map = {'playing': ('▶', '#30d158'), 'queue': ('📌', '#38bdf8'), 'beaten': ('🏆', '#facc15'), 'paused': ('⏸', '#fb923c')}
+            bsym, bhex = bl_map[bl_st]
+            bf_s = ('u', 1.18, 700)
+            bw_s = self.width_of(bsym, bf_s) + 1.3 * u
+            br_s = QRectF(rect.right() - .8 * u - bw_s, rect.y() + .8 * u, bw_s, 2.1 * u)
+            self.capsule(p, br_s, rgba(8, 11, 18, .82), QColor(bhex))
+            self.text(p, bsym, br_s.x(), br_s.y(), bf_s, QColor(bhex), bw_s, 1, 2.1 / 1.18)
         if on:
             iisu_fx.draw_era_focus(self, p, rect, r, t, framed=framed)
         p.restore()

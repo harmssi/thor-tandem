@@ -108,10 +108,10 @@ class Deck:
 
     def set_tab(self, i):
         self.tab = i
-        # Map DUAL_TABS index -> universal.TABS index: 1->2 (Notizen), 2->3 (Guides), 3->5 (Cockpit), 4->0 (Steuerung), 5->7 (Übersetzen)
-        mapping = {1: 2, 2: 3, 3: 5, 4: 0, 5: 7}
-        if i in mapping:
-            self.sub.set_tab(mapping[i])
+        # Map DUAL_TABS -> universal.TABS by name so adding universal tabs never breaks dualscreen mapping
+        name_map = {1: 'Notizen', 2: 'Guides', 3: 'Cockpit', 4: 'Steuerung', 5: 'Übersetzen'}
+        if i in name_map and name_map[i] in universal.TABS:
+            self.sub.set_tab(universal.TABS.index(name_map[i]))
         self.w.update()
 
     def _tick(self):

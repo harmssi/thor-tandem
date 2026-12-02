@@ -6,7 +6,7 @@ from urllib.parse import quote
 from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath, QPen, QPolygonF
 
-TABS = ('Steuerung', 'Stände', 'Notizen', 'Guides', 'Musik', 'Cockpit', 'Maus', 'Übersetzen')
+TABS = ('Steuerung', 'Stände', 'Notizen', 'Guides', 'Karte', 'Lupe', 'Musik', 'Cockpit', 'Maus', 'Übersetzen')
 PENS = (('#f5f5f7', 'Weiß'), ('#ffb23e', 'Gold'), ('#2dd4bf', 'Türkis'), ('#ff6b5e', 'Rot'))
 
 
@@ -79,10 +79,14 @@ class Deck:
         self.cheats_loaded = False
         self.voice_rec = False
         self.voice_busy = False
-        from decks import translator
+        self.states_sub = 'slots'  # 'slots' | 'timemachine'
+        self.tm_snaps = None
+        from decks import translator, hud_map_views
         self.tr_view = translator.TranslatorView(self)
+        self.hud_view = hud_map_views.HudMirrorView(self)
+        self.map_view = hud_map_views.InteractiveMapView(self)
         if w.memo.pop('open_translate', False):
-            self.tab = 7
+            self.tab = 9
             self.tr_view.activate(trigger_now=True)
         elif os.environ.get('QT_QPA_PLATFORM') != 'offscreen':
             self._fetch_notes()
@@ -90,6 +94,7 @@ class Deck:
     def close(self):
         self.tele_timer.stop()
         self.tr_view.close()
+        self.hud_view.close()
         if self.m_drag:
             self.w.post('api/mouse', {'btn': 'left', 'action': 'up'})
         if self.save_timer.isActive():
@@ -129,19 +134,25 @@ class Deck:
     # ---- Tab switching & data loaders --------------------------------------------------------------------------------
     def set_tab(self, idx):
         self.tab = idx
-        if idx == 5:
+        if idx == 7:
             self._poll_cockpit()
             if not self.tele_timer.isActive(): self.tele_timer.start(2500)
         else:
             self.tele_timer.stop()
-        if idx == 7:
+        if idx == 5:
+            self.hud_view.activate()
+        else:
+            self.hud_view.deactivate()
+        if idx == 4:
+            self.map_view.activate()
+        if idx == 9:
             self.tr_view.activate()
         else:
             self.tr_view.deactivate()
         if idx == 1: self._fetch_slots()
         elif idx == 2 and not self.notes_loaded: self._fetch_notes()
         elif idx == 3 and not self.guides_loaded: self._fetch_guides()
-        elif idx == 4: self._fetch_bgm()
+        elif idx == 6: self._fetch_bgm()
         self.w.update()
 
     def _fetch_slots(self):
@@ -231,7 +242,11 @@ class Deck:
                        (pos.y() - r.y()) * self.canvas.height() / r.height())
 
     def press(self, pos):
-        if self.tab == 7:
+        if self.tab == 4:
+            return self.map_view.press(pos)
+        if self.tab == 5:
+            return self.hud_view.press(pos)
+        if self.tab == 9:
             return self.tr_view.press(pos)
         if pos is None:
             if self.drawing:
@@ -244,7 +259,7 @@ class Deck:
             self.m_mode = self.m_last = None
             self.pan_start = None
             return
-        if self.tab == 6:
+        if self.tab == 8:
             if self.scroll_rect.contains(pos):
                 self.m_mode, self.m_last, self.m_moved = 'scroll', pos, 0.0
             elif self.pad_rect.contains(pos):
@@ -261,9 +276,13 @@ class Deck:
             self.pan_start = (pos, self.open_guide['px'], self.open_guide['py'])
 
     def move(self, pos):
-        if self.tab == 7:
+        if self.tab == 4:
+            return self.map_view.move(pos)
+        if self.tab == 5:
+            return self.hud_view.move(pos)
+        if self.tab == 9:
             return self.tr_view.move(pos)
-        if self.tab == 6 and self.m_mode and self.m_last is not None:
+        if self.tab == 8 and self.m_mode and self.m_last is not None:
             dx, dy = pos.x() - self.m_last.x(), pos.y() - self.m_last.y()
             self.m_moved += abs(dx) + abs(dy)
             if self.m_mode == 'scroll':
@@ -333,7 +352,7 @@ class Deck:
 
     def paint_body(self, p, y):
         if self.w.memo.pop('open_translate', False):
-            self.set_tab(7)
+            self.set_tab(9)
             self.tr_view.capture_now()
         self.canvas_rect = QRectF()
         self.map_rect = QRectF()
@@ -343,10 +362,12 @@ class Deck:
         elif self.tab == 1: self._paint_states(p, y)
         elif self.tab == 2: self._paint_notes(p, y)
         elif self.tab == 3: self._paint_guides(p, y)
-        elif self.tab == 4: self._paint_music(p, y)
-        elif self.tab == 5: self._paint_cockpit(p, y)
-        elif self.tab == 6: self._paint_mouse(p, y)
-        elif self.tab == 7: self.tr_view.paint(p, y)
+        elif self.tab == 4: self.map_view.paint(p, y)
+        elif self.tab == 5: self.hud_view.paint(p, y)
+        elif self.tab == 6: self._paint_music(p, y)
+        elif self.tab == 7: self._paint_cockpit(p, y)
+        elif self.tab == 8: self._paint_mouse(p, y)
+        elif self.tab == 9: self.tr_view.paint(p, y)
 
     def _quit_footer(self, p):
         ui = self._ui()
@@ -356,14 +377,28 @@ class Deck:
                  ('u', 2.05, 600), ui.WARN, ui.faded(ui.WARN, .14), None, 1.4)
         return bottom - 7.0 * u
 
-    # -- Tab 1: Visual Save-States --
+    # -- Tab 1: Visual Save-States & Savegame Time-Machine --
     def _paint_states(self, p, y):
         ui = self._ui()
         w, u = self.w, self.w.u
         x0, cw = 2.6 * u, w.width() - 5.2 * u
         bot = self._quit_footer(p)
         emu = (w.RUN or {}).get('emu') or ''
-        w.text(p, 'Speicherstände', x0, y, ('u', 2.8, 700, -.02), ui.TEXT, cw * .65)
+
+        # Sub-mode switcher: Emulator-Slots vs. ⏳ Zeitstrahl (Time-Machine)
+        for idx_s, (sid, slbl) in enumerate((('slots', 'Schnell-Slots'), ('timemachine', '⏳ Zeitstrahl'))):
+            sr = QRectF(x0 + idx_s * 19.5 * u, y - .2 * u, 18.5 * u, 4.4 * u)
+            on = (self.states_sub == sid)
+            w.capsule(p, sr, ui.RAISED if on else ui.PANEL, ui.FOCUS if on else ui.LINE)
+            w.text(p, slbl, sr.x(), sr.y(), ('u', 1.65, 700 if on else 600),
+                   ui.FOCUS if on else ui.MUTED, sr.width(), 1, 4.4 / 1.65)
+            w.hit(sr, lambda s_id=sid: (setattr(self, 'states_sub', s_id), w.update()), name='stsub:' + sid)
+
+        if self.states_sub == 'timemachine':
+            from decks import hud_map_views
+            hud_map_views.paint_timemachine(self, p, y + 5.4 * u, bot)
+            return
+
         rb = QRectF(x0 + cw - 17 * u, y - .2 * u, 17 * u, 4.4 * u)
         w.capsule(p, rb, ui.RAISED, ui.LINE)
         w.text(p, 'Aktualisieren', rb.x(), rb.y(), ('u', 1.7, 600), ui.TEXT, rb.width(), 1, 4.4 / 1.7)

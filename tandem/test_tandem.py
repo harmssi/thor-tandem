@@ -740,20 +740,24 @@ class Bluetooth(unittest.TestCase):
 class English(unittest.TestCase):
     """The English interface: the setting persists, and every German text the screens can show has an English one."""
     GERMAN = __import__('re').compile(r'[äöüÄÖÜß„]|\b(der|die|das|und|nicht|ist|kein|keine|mit|für|von|auf|noch|wird|bitte|Spiel|Spiele|starten|beenden|'
-                                      r'Einstellungen|Taste|Tasten|Akku|Bildschirm|fehlt|gefunden|installiert|läuft|Suche|Fehler|Passwort|Konto)\b')
+                                      r'Einstellungen|Taste|Tasten|Akku|Bildschirm|fehlt|gefunden|installiert|läuft|Suche|Fehler|Passwort|Konto|'
+                                      r'Oben|Unten|Ziel|Aktuellster|ausblenden|Zeitkapsel|Zeitreise|Vorschau|Gesichert)\b')
     FILES = ['tandem.py', 'thor.py', 'bluetooth.py', 'controls.py', 'saves.py', 'thor_storage.py', 'thor_updater.py',
-             'thor_airpods.py', 'thor_features.py', 'thor_pro.py', 'telemetry.py', 'companion.py', 'setup.py',
-             'ui/tandem_ui.py', 'ui/settings_view.py', 'ui/quick_view.py', 'ui/screensaver.py', 'ui/qr.py',
+             'thor_airpods.py', 'thor_features.py', 'thor_pro.py', 'thor_v2.py', 'telemetry.py', 'companion.py', 'setup.py',
+             'ui/tandem_ui.py', 'ui/settings_view.py', 'ui/quick_view.py', 'ui/dock_cockpit.py', 'ui/iisu_fx.py',
+             'ui/screensaver.py', 'ui/qr.py',
              'ui/decks/media.py', 'ui/decks/offline.py', 'ui/decks/youtube.py', 'ui/decks/plex.py', 'ui/decks/gallery.py',
-             'ui/decks/pack.py', 'ui/decks/mpv.py', 'ui/decks/universal.py', 'ui/decks/dualscreen.py', 'ui/decks/pcstream.py',
-             'ui/decks/propad.py']
+             'ui/decks/pack.py', 'ui/decks/mpv.py', 'ui/decks/universal.py', 'ui/decks/hud_map_views.py',
+             'ui/decks/dualscreen.py', 'ui/decks/pcstream.py', 'ui/decks/propad.py']
     KEEP = {'Tandem/0.1 (game launcher)', '<p><b>Die PIN stimmt nicht.</b></p>', 'ist', '7: kein 200',  # not shown, or translated as a whole (rules) or by the web page
             'Emulator fehlt (unter Apps oder im Armada Store installieren) – ', ' Installieren: Einstellungsseite › Gerät.', 'Passwort für ', 'keine Spiele',
             'Läuft · ', ' · Akku 7 %7', ' (lädt)', 'Angemeldet und eingetragen in: ', 'Einstellungen · ', ' · geschützt', ' Das Passwort tippst du unten ein.', ' · lädt',
             '„7“ ', 'Neu von ', 'TLS-Zertifikat nicht nutzbar, Einstellungsseite bleibt bei HTTP: 7', 'Toravo Tandem: 7 Spiele aus 7 – http://127.0.0.1:7/',  # log lines
             '^1234567890ß´', 'qwertzuiopü+', 'asdfghjklöä#', 'QWERTZUIOPÜ*', "ASDFGHJKLÖÄ'"}  # key caps
     KEEP |= {'Kein „Microsoft X-Box 360 pad“ gefunden (läuft Tandem?).', 'Drücke gedrucktes 7 ...', '7: 7: 7: ist 7, soll 7',
-             '7 Spiel', '[^A-Za-z0-9ÄÖÜäöüß _\\-]'}  # controls.measure + internal search/filename regexes
+             '7 Spiel', '[^A-Za-z0-9ÄÖÜäöüß _\\-]', 'Balatro (ARM64 Native LÖVE)',
+             '[\\u4e00-\\u9fff]{1,4}|[\\u3040-\\u309f]{2,6}|[\\u30a0-\\u30ff]{2,8}|[A-Za-zÄÖÜäöüß]{2,}',
+             "[A-Za-zÀ-ÿÄÖÜäöüß']{3,}"}  # controls.measure + proper nouns + internal search/filename regexes
 
     def test_setting(self):
         tandem.save_config({'lang': 'en'})
@@ -781,7 +785,13 @@ class English(unittest.TestCase):
         sys.path.insert(0, str(here / 'ui'))
         from lang import tr
         missing = []
-        for name in self.FILES:
+        all_files = sorted(set(self.FILES) | {
+            p.relative_to(here).as_posix()
+            for pat in ('thor*.py', 'ui/*.py')
+            for p in here.glob(pat)
+            if not p.name.startswith('test_') and p.name != 'lang.py'
+        })
+        for name in all_files:
             if not (here / name).is_file(): continue  # setup.py and the decks are not installed everywhere
             tree, inner = ast.parse((here / name).read_text(encoding='utf-8')), set()
             docs = {id(n.body[0].value) for n in ast.walk(tree) if isinstance(n, (ast.Module, ast.FunctionDef, ast.ClassDef)) and n.body and isinstance(n.body[0], ast.Expr)}
@@ -1953,6 +1963,87 @@ Video
         self.assertTrue(rx.search('ARMSX2-nightly-20261202-b97f4f1e49-Linux-arm64.AppImage'))
         self.assertTrue(rx.search('ARMSX2-nightly-20261122-Linux-arm64-4K-pages.AppImage'))
         self.assertFalse(rx.search('ARMSX2-nightly-20261202-Android-arm64.apk'))
+
+    def test_v200_tandem_2_features(self):
+        """v2.0.0: HUD Magnifier, Interactive Pin Maps, Backlog Stamps, 3DS Activity Log + Roulette, Stage Previews, PortMaster, Dock Cockpit & Save Time-Machine."""
+        import datetime, thor_v2, saves, telemetry
+        st_dir = TMP / 'v2-state'
+
+        # 1) Live HUD Magnifier & touch-click passthrough coordinate mapping
+        hm0 = thor_v2.hud_mirror_get('gba1', st_dir)
+        self.assertEqual(hm0['preset'], 'minimap_tr')
+        hm1 = thor_v2.hud_mirror_save('gba1', {'preset': 'quest_r', 'passthrough': True, 'zoom_delta': 0.5}, st_dir)
+        self.assertTrue(hm1['passthrough'])
+        self.assertAlmostEqual(hm1['regions'][0]['zoom'], 2.5)
+        tx, ty = thor_v2.hud_tap_to_top_norm({'x': 0.75, 'y': 0.10, 'w': 0.20, 'h': 0.30}, 0.5, 0.5)
+        self.assertEqual((tx, ty), (0.85, 0.25))
+
+        # 2) Interactive Pin Maps & completion percentage
+        mp0 = thor_v2.map_pins_mutate('gba1', 'add', {'x': 0.3, 'y': 0.4, 'cat': 'shrine', 'label': 'Wald-Schrein'}, state_dir=st_dir)
+        mp1 = thor_v2.map_pins_mutate('gba1', 'add', {'x': 0.7, 'y': 0.6, 'cat': 'boss', 'label': 'Endboss'}, state_dir=st_dir)
+        self.assertEqual((mp1['total'], mp1['done'], mp1['pct']), (2, 0, 0))
+        pid = mp1['pins'][0]['id']
+        mp2 = thor_v2.map_pins_mutate('gba1', 'toggle', {'pin_id': pid}, state_dir=st_dir)
+        self.assertEqual((mp2['total'], mp2['done'], mp2['pct']), (2, 1, 50))
+        mp3 = thor_v2.map_pins_mutate('gba1', 'clear_done', {}, state_dir=st_dir)
+        self.assertEqual(mp3['total'], 1)
+
+        # 3) 3DS Activity Log & Backlog Roulette
+        saved_doc = {'played': {'g1': {'secs': 3600, 'last': 1760000000}}, 'sessions': {'2026-12-01': 1800, '2026-12-02': 1800},
+                     'backlog': {'g1': 'playing', 'g2': 'queue', 'g3': 'beaten'}, 'fav': ['g1']}
+        thor_v2.record_activity_session(saved_doc, 'g1', 1200, ended_at=int(datetime.datetime(2026, 12, 2, 18, 0).timestamp()))
+        self.assertEqual(saved_doc['played']['g1']['sessions'], 1)
+        games_map = {
+            'g1': {'id': 'g1', 't': 'Chrono Trigger', 's': 'snes', 'ttb': 23.0},
+            'g2': {'id': 'g2', 't': 'Celeste', 's': 'port', 'ttb': 5.0},
+            'g3': {'id': 'g3', 't': 'Portal', 's': 'steam', 'ttb': 3.5},
+        }
+        act = thor_v2.activity_summary(saved_doc, games_map, today=datetime.date(2026, 12, 2))
+        self.assertEqual(act['streak_days'], 2)
+        self.assertEqual(act['backlog_counts']['playing'], 1)
+        self.assertEqual(act['backlog_counts']['beaten'], 1)
+        self.assertEqual(len(act['days']), 7)
+        self.assertEqual(len(act['months_12']), 12)
+        # Roulette skips 'beaten' games ('g3')
+        pick_q = thor_v2.pick_roulette(games_map, saved_doc, mode='quick25', rng_choice=lambda seq: seq[0])
+        self.assertEqual(pick_q['id'], 'g2')
+        pick_u = thor_v2.pick_roulette(games_map, saved_doc, mode='unplayed', rng_choice=lambda seq: seq[0])
+        self.assertEqual(pick_u['id'], 'g2')
+
+        # 4) PortMaster / Native ARM64 asset discovery & wrapper provisioning
+        pm_home = TMP / 'pm-home'
+        touch(pm_home / 'Games/Balatro/Balatro.exe', 'PK-love-archive')
+        pm_scan = thor_v2.scan_portmaster_candidates(roots=(), home=pm_home)
+        self.assertEqual(pm_scan['ready_count'], 1)
+        pm_inst = thor_v2.install_portmaster_wrapper('balatro', roots=(), home=pm_home)
+        self.assertTrue(pm_inst.get('ok'))
+        self.assertTrue(Path(pm_inst['script']).is_file())
+        self.assertTrue((pm_home / '.local/share/applications/tandem-port-balatro.desktop').is_file())
+
+        # 5) Desktop Dock Cockpit resolution mode writer + Gamescope nudge
+        nudges = []
+        dc_res = thor_v2.apply_dock_resolution('2560x1440@60', xprop_fn=lambda a, v, displays=None: nudges.append((a, v, displays)), home=pm_home)
+        self.assertTrue(dc_res.get('ok'))
+        self.assertIn(('GAMESCOPE_DISPLAY_MODE_NUDGE', '2560,1440,60', [':0']), nudges)
+        dc_st = thor_v2.dock_cockpit_status(telemetry)
+        self.assertEqual(len(dc_st['modes']), 4)
+
+        # 6) Visual Savegame Time-Machine (capture, deduplicate identical state, modify & time-travel restore)
+        tm_home = TMP / 'tm-home'
+        srm = tm_home / '.var/app/org.libretro.RetroArch/config/retroarch/saves/ChronoTrigger.srm'
+        touch(srm, 'SAVE-STATE-V1')
+        gm_tm = {'id': 'snes_ct', 't': 'Chrono Trigger', 's': 'snes', 'rom': '/roms/snes/ChronoTrigger.sfc'}
+        cap1 = thor_v2.timemachine_capture('snes_ct', gm_tm, 'RetroArch', saves, force=False, home=tm_home, state_dir=st_dir)
+        self.assertTrue(cap1.get('ok') and not cap1.get('unchanged'))
+        # Identical save without force is deduplicated cleanly
+        cap_dup = thor_v2.timemachine_capture('snes_ct', gm_tm, 'RetroArch', saves, force=False, home=tm_home, state_dir=st_dir)
+        self.assertTrue(cap_dup.get('unchanged'))
+        # Mutate save, then restore snapshot 1 -> verifies V1 comes back AND V2 was auto-backed-up first!
+        srm.write_text('SAVE-STATE-V2-CORRUPT')
+        res_tm = thor_v2.timemachine_restore('snes_ct', cap1['id'], gm_tm, 'RetroArch', saves, home=tm_home, state_dir=st_dir)
+        self.assertTrue(res_tm.get('ok'))
+        self.assertEqual(srm.read_text(), 'SAVE-STATE-V1')
+        self.assertGreaterEqual(len(thor_v2.timemachine_list('snes_ct', st_dir)), 2)
 
 
 if __name__ == '__main__':

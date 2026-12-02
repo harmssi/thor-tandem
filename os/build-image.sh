@@ -23,11 +23,18 @@ for arg in "$@"; do
     esac
 done
 
-mkdir -p "$OUT_DIR"
+BASE_IMAGE="${BASE_IMAGE:-ghcr.io/armada-os/armada@sha256:0f0c990818303ae621c7bcbd10979409aa1143a12e2457f3c0c0452652d35d73}"
+mkdir -p "$OUT_DIR" "$ROOT/os/kernel"
 
-echo "== [1/3] Baue bootc-Image $IMAGE_TAG (FROM ghcr.io/armada-os/armada:beta) =="
-docker build \
+CONTAINER_CLI="${CONTAINER_CLI:-$(command -v podman >/dev/null 2>&1 && echo podman || echo docker)}"
+BUILD_EXTRA=()
+[ "$CONTAINER_CLI" = "podman" ] && BUILD_EXTRA+=(--layers=false --network=none)
+
+echo "== [1/3] Baue bootc-Image $IMAGE_TAG via $CONTAINER_CLI (FROM $BASE_IMAGE) =="
+"$CONTAINER_CLI" build \
+    "${BUILD_EXTRA[@]}" \
     --platform linux/arm64 \
+    --build-arg "BASE_IMAGE=$BASE_IMAGE" \
     -f "$ROOT/os/Containerfile" \
     -t "$IMAGE_TAG" \
     -t "localhost/toravo-tandem-os:latest" \

@@ -1,27 +1,62 @@
-# Toravo Tandem OS — ArmadaOS-based bootc image for the AYN Thor (ARM64)
-# Keeps full upstream ArmadaOS kernel, Mesa/Turnip, gamescope & OpenABL compatibility
-# while booting straight into Toravo Tandem on first start.
-FROM ghcr.io/armada-os/armada:beta
+# Toravo Tandem OS 2.0 — Independent, debloated bootc image for the AYN Thor (ARM64)
+# Pinned to the verified stable ArmadaOS 20261109.dfed5d6 digest (zero upstream breakage),
+# enriched with patched 7.2.6 DisplayPort HBR3 / USB-C / s2idle kernel & Toravo Tandem 2.0.
+ARG BASE_IMAGE=ghcr.io/armada-os/armada@sha256:0f0c990818303ae621c7bcbd10979409aa1143a12e2457f3c0c0452652d35d73
+FROM scratch AS toravo-ctx
+COPY tandem/ /tandem/
+COPY os/ /os/
+
+FROM ${BASE_IMAGE}
 
 LABEL org.opencontainers.image.title="Toravo Tandem OS" \
-      org.opencontainers.image.description="Dual-screen OLED gaming OS for AYN Thor based on ArmadaOS + Toravo Tandem" \
+      org.opencontainers.image.version="2.0.0" \
+      org.opencontainers.image.description="Dual-screen OLED gaming OS for AYN Thor with patched SM8550 DP/s2idle kernel & Toravo Tandem 2.0" \
       org.opencontainers.image.source="https://github.com/harmssi/thor-tandem"
 
-# Bundle Toravo Tandem (backend, PySide6 dual-screen UI, decks, themes, updater, storage & performance engine)
-COPY tandem/ /usr/share/toravo-tandem/
-COPY os/gamescope-steam-hook /usr/share/toravo-tandem/gamescope-steam-hook
-COPY os/toravo-tandem-firstboot /usr/libexec/toravo-tandem-firstboot
-COPY os/toravo-tandem-firstboot.service /usr/lib/systemd/system/toravo-tandem-firstboot.service
-COPY os/99-toravo-perf.conf /usr/lib/sysctl.d/99-toravo-perf.conf
-COPY os/99-toravo-hw.rules /usr/lib/udev/rules.d/99-toravo-hw.rules
-COPY os/99-toravo-tmpfiles.conf /usr/lib/tmpfiles.d/99-toravo-tmpfiles.conf
-
-RUN mkdir -p /usr/lib/systemd/zram-generator.conf.d /etc/armada \
-    && printf '[zram0]\ncompression-algorithm = lz4\n' > /usr/lib/systemd/zram-generator.conf.d/99-toravo-lz4.conf \
-    && printf '{\n  "games": {},\n  "global": {\n    "cores": "big",\n    "fexProfile": "fast",\n    "gamescopeCores": "little",\n    "nice": -10,\n    "scheduler": "lavd",\n    "turnipDriver": "winnative"\n  }\n}\n' > /etc/armada/game-tweaks.json \
-    && chmod 755 /usr/libexec/toravo-tandem-firstboot \
+# Single RUN step with bind mount adds only 1 OSTree/OCI layer on top of chunkah's 128-layer base
+RUN --mount=type=bind,from=toravo-ctx,source=/,target=/ctx \
+    set -euxo pipefail; \
+    mkdir -p /usr/share/toravo-tandem /usr/libexec /usr/lib/systemd/system \
+             /usr/lib/sysctl.d /usr/lib/udev/rules.d /usr/lib/tmpfiles.d \
+             /usr/lib/systemd/zram-generator.conf.d /etc/armada /etc/xdg/autostart /etc/systemd/user; \
+    cp -a /ctx/tandem/. /usr/share/toravo-tandem/; \
+    install -m 644 /ctx/os/gamescope-steam-hook /usr/share/toravo-tandem/gamescope-steam-hook; \
+    install -m 755 /ctx/os/toravo-tandem-firstboot /usr/libexec/toravo-tandem-firstboot; \
+    install -m 644 /ctx/os/toravo-tandem-firstboot.service /usr/lib/systemd/system/toravo-tandem-firstboot.service; \
+    install -m 644 /ctx/os/99-toravo-perf.conf /usr/lib/sysctl.d/99-toravo-perf.conf; \
+    install -m 644 /ctx/os/99-toravo-hw.rules /usr/lib/udev/rules.d/99-toravo-hw.rules; \
+    install -m 644 /ctx/os/99-toravo-tmpfiles.conf /usr/lib/tmpfiles.d/99-toravo-tmpfiles.conf; \
+    shopt -s nullglob; \
+    ktars=(/ctx/os/kernel/armada-kernel-*.tar.zst); \
+    if [ "${#ktars[@]}" -eq 1 ]; then \
+        ktar="${ktars[0]}"; \
+        kver="${ktar##*/armada-kernel-}"; \
+        kver="${kver%.tar.zst}"; \
+        rm -rf /usr/lib/modules/*; \
+        tar --extract --zstd -f "$ktar" -C /usr/; \
+        depmod -a "$kver" -b /; \
+        mkdir -p /var/roothome; \
+        early_fw=( \
+            /usr/lib/firmware/qcom/gen71700_sqe.fw \
+            /usr/lib/firmware/qcom/gen71700_gmu.bin \
+            /usr/lib/firmware/qcom/sm7750/retroidpocket/duo/gen70e00_zap.mbn \
+            /usr/lib/firmware/qcom/sm7750/retroidpocket/duo/adsp.mbn \
+            /usr/lib/firmware/qcom/sm7750/retroidpocket/duo/adsp_dtb.mbn \
+        ); \
+        dracut --force --no-hostonly --reproducible --kver "$kver" \
+            --add ostree --add armada-splash --add armada-ostree-fallback \
+            --install "${early_fw[*]}" \
+            "/usr/lib/modules/$kver/initramfs.img" "$kver"; \
+    fi; \
+    ln -sf /dev/null /etc/systemd/user/armada-bottom-screen.service; \
+    printf '[zram0]\ncompression-algorithm = lz4\n' > /usr/lib/systemd/zram-generator.conf.d/99-toravo-lz4.conf; \
+    printf '{\n  "games": {},\n  "global": {\n    "cores": "big",\n    "fexProfile": "fast",\n    "gamescopeCores": "little",\n    "nice": -10,\n    "scheduler": "lavd",\n    "turnipDriver": "winnative"\n  }\n}\n' > /etc/armada/game-tweaks.json; \
+    printf '[Desktop Entry]\nType=Application\nName=KUnifiedPush\nHidden=true\n' > /etc/xdg/autostart/org.kde.kunifiedpush-distributor.desktop; \
+    sed -i 's/^PRETTY_NAME=.*/PRETTY_NAME="Toravo Tandem OS 2.0 (AYN Thor)"/' /usr/lib/os-release || true; \
+    chmod 755 /usr/libexec/toravo-tandem-firstboot \
               /usr/share/toravo-tandem/tandem-launch \
               /usr/share/toravo-tandem/gamescope-own \
-              /usr/share/toravo-tandem/thor-record \
-    && chmod 644 /usr/lib/systemd/system/toravo-tandem-firstboot.service \
-    && systemctl enable toravo-tandem-firstboot.service
+              /usr/share/toravo-tandem/thor-record; \
+    systemctl enable toravo-tandem-firstboot.service; \
+    ldconfig -X; \
+    bootc container lint

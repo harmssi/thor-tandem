@@ -1400,13 +1400,25 @@ class CompanionDecksAndGameMenuTest(unittest.TestCase):
         h2 = render(u_deck, 'univ-sketch')
         self.assertIn('sketch:Radierer', h2)
         self.assertEqual(len(u_deck.undo_stack), 1)
-        # Tab 5: Cockpit renders wattage/runtime sparklines cleanly
-        u_deck.tab = 5
+        # Tab 7: Cockpit renders wattage/runtime sparklines cleanly
+        u_deck.tab = 7
         u_deck.tele = {'battery': {'level': 76, 'charging': False, 'watts': 6.4, 'mins_left': 195},
                        'cpu': 34.0, 'ram_used': 4.8, 'ram_total': 11.6, 'temp': 51, 'fan': 1900, 'profile': 'Balanced',
                        'hist': {'watts': [5.8, 6.2, 6.4, 6.1, 6.5], 'cpu': [28, 35, 34, 31, 36], 'temp': [49, 50, 51, 51, 52]}}
         h5 = render(u_deck, 'univ-cockpit')
         self.assertIn('cprof:Performance', h5)
+        # Tandem 2.0 Tab 4 (Karte), Tab 5 (Lupe) & Tab 1 sub-view (⏳ Zeitstrahl)
+        u_deck.set_tab(4)
+        h_map = render(u_deck, 'univ-pin-map')
+        self.assertTrue({'map_add_toggle', 'map_cat:shrine', 'map_z:+'} <= set(h_map))
+        u_deck.set_tab(5)
+        h_hud = render(u_deck, 'univ-hud-mirror')
+        self.assertTrue({'hud_passthrough', 'hud_edit', 'hud_split2'} <= set(h_hud))
+        u_deck.set_tab(1)
+        u_deck.states_sub = 'timemachine'
+        u_deck.tm_snaps = [{'id': 'tm_1', 'at': int(time.time()) - 60, 'label': 'Kapitel 3', 'files': 2, 'size_kb': 64.0, 'has_thumb': False}]
+        h_tm = render(u_deck, 'univ-timemachine')
+        self.assertTrue({'stsub:slots', 'stsub:timemachine', 'tm_capture', 'tm_restore:tm_1'} <= set(h_tm))
         u_deck.close()
 
         # Dual-screen deck (DS / 3DS / Wii U)
@@ -1458,15 +1470,25 @@ class CompanionDecksAndGameMenuTest(unittest.TestCase):
         qhits = {h[3] for h in w.hits}
         self.assertTrue({'hud:Aus', 'hud:FPS', 'hud:Leiste', 'hud:Graph', 'qswitch:g2', 'qswitch:g3', 'Ton aus', 'Zu Tandem', 'Spiel beenden'} <= qhits)
         stats_groups = ui.settings_view.groups(w, 'library>stats')
-        self.assertEqual([g[0] for g in stats_groups], ['Übersicht', 'Meistgespielt', 'Letzte 7 Tage'])
-        self.assertEqual(stats_groups[1][1][0]['t'], 'Chrono Trigger')
+        self.assertEqual([g[0] for g in stats_groups], ['3DS-Aktivitätslogbuch', 'Backlog-Roulette', 'Meistgespielt', 'Letzte 7 Tage'])
+        self.assertEqual(stats_groups[2][1][0]['t'], 'Chrono Trigger')
 
-        # Universal Deck Tab 6: Switch-2 Precision Mouse Mode + Tab 7: Live German Game Translator (PlayTranslate style)
+        # Tandem 2.0 Desktop Dock Cockpit renders cleanly when forced or docked
+        w.DOCK_COCKPIT_FORCE = True
+        w.hits, w.scrolls = [], []
+        pdc = ui.QPainter(img)
+        pdc.setRenderHints(ui.QPainter.RenderHint.Antialiasing | ui.QPainter.RenderHint.TextAntialiasing)
+        ui.dock_cockpit.draw_dock_cockpit(w, pdc); pdc.end()
+        dc_hits = {h[3] for h in w.hits}
+        self.assertTrue({'dc_hide', 'dc_bottom_off', 'dc_mode:1920x1080@60', 'dc_aud:dp', 'dc_aud:speaker'} <= dc_hits)
+        w.DOCK_COCKPIT_FORCE = False
+
+        # Universal Deck Tab 8: Switch-2 Precision Mouse Mode + Tab 9: Live German Game Translator (PlayTranslate style)
         u_mouse = universal.Deck(w)
-        u_mouse.tab = 6
+        u_mouse.tab = 8
         hm = render(u_mouse, 'univ-mouse')
         self.assertTrue({'utab:Maus', 'utab:Übersetzen', 'umouse:Linksklick', 'umouse:Halten / Ziehen', 'umouse:Rechtsklick'} <= set(hm))
-        u_mouse.set_tab(7)
+        u_mouse.set_tab(9)
         u_mouse.tr_view.st['last'] = {
             'source': 'It is dangerous to go alone! Take this magic sword.',
             'translated': 'Es ist gefährlich, alleine zu gehen! Nimm dieses magische Schwert.',

@@ -22,6 +22,7 @@ import thor_pro  # Zero-idle-RAM AirPlay (UxPlay), IPS/BPS/UPS ROM patcher, CHD/
 import thor_storage  # integrated Linux/Tandem system backups & live retroactive Android partition shrinker
 import thor_translate  # PlayTranslate-style real-time screen OCR & offline/hybrid German game translator
 import thor_updater  # Obtainium-class integrated emulator/core updater & automatic game companion provisioner
+import thor_v2  # Tandem 2.0: HUD Magnifier, Interactive Pin Maps, 3DS Activity Log, Stage Previews, PortMaster, Dock Cockpit & Save Time-Machine
 
 HOME = Path.home()
 HERE = Path(__file__).resolve().parent
@@ -1025,6 +1026,7 @@ class Library:
         return {'systems': info, 'overlays': overlays, 'emulators': emus, 'games': public, 'apps': apps,
                 'fav': saved.get('fav', []), 'pinned': saved.get('pinned', []), 'played': saved.get('played', {}),
                 'sessions': saved.get('sessions', {}), 'collections': saved.get('collections', {}),
+                'backlog': saved.get('backlog', {}),
                 'hidden': saved.get('hidden', []), 'sort': saved.get('sort', 'recent'),
                 'gameopt': saved.get('gameopt', {}), 'extras': extras_state()}
 
@@ -1653,7 +1655,8 @@ class Tandem:
                 sess = self.saved.setdefault('sessions', {})
                 day_k = time.strftime('%Y-%m-%d')
                 sess[day_k] = int(sess.get(day_k, 0)) + delta
-                for old_k in sorted(sess)[:-60]: sess.pop(old_k, None)
+                for old_k in sorted(sess)[:-400]: sess.pop(old_k, None)
+                thor_v2.record_activity_session(self.saved, gid, delta)
             self.save()  # before the run is cleared: whoever sees "no game running" also finds the play time on disk
             steam, had_prof, had_fps = self.run.get('appid'), bool(self.run.get('profile')), bool(self.run.get('fps'))
             had_scale = self.run.get('scale', 'linear') != 'linear'
@@ -1693,38 +1696,20 @@ class Tandem:
                 if not self.library.games[gid].get('hero'):
                     self.library.games[gid]['hero'] = m_tok
                 self.publish('library')
+            if finished_game:
+                threading.Thread(
+                    target=thor_v2.timemachine_capture,
+                    args=(gid, finished_game, finished_emu or '', saves, saved_moment),
+                    daemon=True,
+                ).start()
         if is_game and not self.dry and load_config().get('save_auto', True):
             trigger_saves_backup(self, quiet=True)
         self.publish()
         threading.Thread(target=self.come_home, daemon=True).start()
 
     def stats_payload(self):
-        """Activity & playtime summary: total time, 7-day daily history, top played games, and recent games."""
-        import datetime
-        played = self.saved.get('played') or {}
-        sessions = self.saved.get('sessions') or {}
-        games = self.library.games
-        total_secs = sum(int((v or {}).get('secs') or 0) for gid, v in played.items() if gid in games)
-        played_count = sum(1 for gid, v in played.items() if gid in games and ((v or {}).get('secs') or (v or {}).get('last')))
-        wd_names = ('Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So')
-        today = datetime.date.today()
-        days = []
-        for back in range(6, -1, -1):
-            d = today - datetime.timedelta(days=back)
-            ds = d.isoformat()
-            days.append({'day': wd_names[d.weekday()], 'date': ds, 'secs': int(sessions.get(ds) or 0)})
-        week_secs = sum(x['secs'] for x in days)
-        def entry(g):
-            p = played.get(g['id']) or {}
-            sys_lbl = 'Steam' if g['s'] == 'steam' else SYSTEMS.get(g['s'], (g['s'],))[0]
-            return {'id': g['id'], 't': g['t'], 'sys': sys_lbl, 'secs': int(p.get('secs') or 0),
-                    'last': int(p.get('last') or 0), 'cover': g.get('cover')}
-        all_p = [entry(g) for g in games.values() if g['id'] in played and g.get('s') not in ('app', 'term')]
-        top_games = sorted((x for x in all_p if x['secs'] > 0), key=lambda x: (-x['secs'], -x['last']))[:6]
-        recent_games = sorted((x for x in all_p if x['last'] > 0), key=lambda x: -x['last'])[:5]
-        return {'total_secs': total_secs, 'week_secs': week_secs, 'played_count': played_count,
-                'total_games': len(games), 'fav_count': len(self.saved.get('fav') or []),
-                'days': days, 'top_games': top_games, 'recent_games': recent_games}
+        """3DS-style Activity & playtime summary: 7d/30d/12m history, streaks, session averages, backlog counts & top games."""
+        return thor_v2.activity_summary(self.saved, self.library.games, SYSTEMS)
 
     def come_home(self):
         """After a game the top compositor can be left with no window in front and keeps showing the game's last picture
@@ -3067,6 +3052,8 @@ def save_config(data):
     if data.get('grid_cols') in (3, 4, 5, 6): config['grid_cols'] = int(data['grid_cols'])
     if isinstance(data.get('home_pods'), bool): config['home_pods'] = data['home_pods']
     if isinstance(data.get('showcase_3d'), bool): config['showcase_3d'] = data['showcase_3d']
+    if isinstance(data.get('stage_video'), bool): config['stage_video'] = data['stage_video']
+    if isinstance(data.get('dock_cockpit'), bool): config['dock_cockpit'] = data['dock_cockpit']
     if isinstance(data.get('overlays'), bool): config['overlays'] = data['overlays']
     if data.get('motion') in ('full', 'reduced'): config['motion'] = data['motion']
     if data.get('rest_min') in (0, 1, 3, 5, 10): config['rest_min'] = data['rest_min']
@@ -3394,6 +3381,8 @@ def public_config():
             'grid_cols': int(config['grid_cols']) if config.get('grid_cols') in (3, 4, 5, 6) else 5,
             'home_pods': bool(config.get('home_pods', False)),
             'showcase_3d': bool(config.get('showcase_3d', True)),
+            'stage_video': bool(config.get('stage_video', True)),
+            'dock_cockpit': bool(config.get('dock_cockpit', True)),
             'overlays': config.get('overlays', True),
             'motion': config.get('motion') if config.get('motion') in ('full', 'reduced') else 'full',
             'kb_layout': config.get('kb_layout', ''), 'kb_haptics': config.get('kb_haptics', True),
@@ -4416,6 +4405,45 @@ def handler(tandem):
                 return self.send(200, thor_features.cheats_get(gid, tandem.library.games.get(gid)))
             if path == '/api/netplay':
                 return self.send(200, thor_features.NETPLAY)
+            if path == '/api/hud_mirror':
+                from urllib.parse import parse_qs
+                qs = parse_qs(urlparse(self.path).query)
+                gid = (qs.get('id') or [(tandem.run or {}).get('id', 'game')])[0]
+                return self.send(200, thor_v2.hud_mirror_get(gid))
+            if path == '/api/hud_frame':
+                dpys = _x11_displays()
+                raw_png = thor_v2.capture_top_frame_bytes(companion.capture_screen_frame, display=dpys[0] if dpys else ':0')
+                return self.send(200, raw_png, 'image/png') if raw_png else self.send(404, {'error': 'kein Bild'})
+            if path == '/api/map_pins':
+                from urllib.parse import parse_qs
+                qs = parse_qs(urlparse(self.path).query)
+                gid = (qs.get('id') or [(tandem.run or {}).get('id', 'game')])[0]
+                return self.send(200, thor_v2.map_pins_get(gid, tandem.library.games.get(gid), tandem.library.roots, HOME))
+            if path == '/api/stage_preview':
+                from urllib.parse import parse_qs
+                qs = parse_qs(urlparse(self.path).query)
+                gid = (qs.get('id') or [''])[0]
+                gm = tandem.library.games.get(gid)
+                st_p = thor_v2.stage_preview_status(gid, gm, tandem.library.roots, HOME)
+                toks = [tandem.library._image(fp) for fp in st_p.get('frames', ())]
+                return self.send(200, {'ready': st_p.get('ready', False), 'loading': st_p.get('loading', False),
+                                       'frames': [t for t in toks if t], 'fps': st_p.get('fps', 4)})
+            if path == '/api/portmaster':
+                return self.send(200, thor_v2.scan_portmaster_candidates(tandem.library.roots, HOME))
+            if path == '/api/dock_cockpit':
+                return self.send(200, thor_v2.dock_cockpit_status(telemetry))
+            if path == '/api/timemachine':
+                from urllib.parse import parse_qs
+                qs = parse_qs(urlparse(self.path).query)
+                gid = (qs.get('id') or [(tandem.run or {}).get('id', '')])[0]
+                return self.send(200, {'snapshots': thor_v2.timemachine_list(gid)})
+            if path == '/api/timemachine_thumb':
+                from urllib.parse import parse_qs
+                qs = parse_qs(urlparse(self.path).query)
+                gid = (qs.get('id') or [''])[0]
+                snap = (qs.get('snap') or [''])[0]
+                raw_b, ctype = thor_v2.timemachine_thumb_bytes(gid, snap)
+                return self.send(200, raw_b, ctype) if raw_b else self.send(404, {'error': 'kein Bild'})
             if path == '/api/events': return self.events()
             self.send(404, {'error': 'unbekannt'})
 
@@ -4459,7 +4487,7 @@ def handler(tandem):
                 system = data.get('sys')
                 page = data.get('page')  # the settings: which page and whether the focus is on its list (0) or on the page (1)
                 q = data.get('q').strip()[:60] if isinstance(data.get('q'), str) else ''
-                valid_sys = isinstance(system, str) and (system in SYSTEMS or system == '_hidden' or (system.startswith('col:') and len(system) <= 44))
+                valid_sys = isinstance(system, str) and (system in SYSTEMS or system == '_hidden' or (system.startswith(('col:', 'bl:')) and len(system) <= 44))
                 tandem.ui = {'tab': int(data.get('tab', 0)), 'sys': system if valid_sys else None, 'i': int(data.get('i', 0)),
                              'page': page if isinstance(page, str) and re.fullmatch(r'[a-z>]{0,30}', page) else '', 'pane': 1 if data.get('pane') == 1 else 0,
                              'dev': data['dev'] if isinstance(data.get('dev'), str) and re.fullmatch(r'[0-9A-F]{2}(:[0-9A-F]{2}){5}', data['dev']) else '',
@@ -4841,6 +4869,74 @@ def handler(tandem):
                 return self.send(200, companion.send_window_touch(data.get('wid', 0), data.get('x', 0.5), data.get('y', 0.5), data.get('phase', 'down')))
             if path == '/api/mouse':
                 return self.send(200, companion.MOUSE.send(data.get('dx', 0), data.get('dy', 0), data.get('wheel', 0), str(data.get('btn', '')), str(data.get('action', 'click'))))
+            if path == '/api/hud_mirror':
+                gid = str(data.get('id') or (tandem.run or {}).get('id', 'game'))
+                return self.send(200, thor_v2.hud_mirror_save(gid, data))
+            if path == '/api/hud_tap':
+                # Normalized tap (0..1, 0..1) on top screen (:0 1920x1080) forwarded cleanly via xdotool / X11 pointer
+                tx = max(0.0, min(1.0, float(data.get('x', 0.5))))
+                ty = max(0.0, min(1.0, float(data.get('y', 0.5))))
+                px, py = int(round(tx * 1920)), int(round(ty * 1080))
+                if not tandem.dry and shutil.which('xdotool'):
+                    dpys = _x11_displays()
+                    env_x = {**os.environ, 'DISPLAY': dpys[0] if dpys else ':0'}
+                    subprocess.run(['xdotool', 'mousemove', str(px), str(py), 'click', '1'],
+                                   env=env_x, capture_output=True, timeout=2)
+                return self.send(200, {'ok': True, 'x': px, 'y': py})
+            if path == '/api/map_pins':
+                gid = str(data.get('id') or (tandem.run or {}).get('id', 'game'))
+                act = str(data.get('action') or '')
+                return self.send(200, thor_v2.map_pins_mutate(gid, act, data, tandem.library.games.get(gid), tandem.library.roots, HOME))
+            if path == '/api/backlog':
+                gid = str(data.get('id') or '')
+                st_b = str(data.get('state') or '')
+                valid = {k for k, _ in thor_v2.BACKLOG_STATES}
+                if not gid or st_b not in valid:
+                    return self.send(400, {'error': 'Ungültiger Status.'})
+                with tandem.lock:
+                    bl = tandem.saved.setdefault('backlog', {})
+                    if st_b:
+                        bl[gid] = st_b
+                    else:
+                        bl.pop(gid, None)
+                    tandem.save()
+                tandem.publish('library')
+                return self.send(200, {'ok': True, 'id': gid, 'state': st_b, 'backlog': dict(tandem.saved.get('backlog') or {})})
+            if path == '/api/roulette':
+                mode = str(data.get('mode') or 'quick25')
+                pick = thor_v2.pick_roulette(tandem.library.games, tandem.saved, mode=mode)
+                return self.send(200, {'ok': bool(pick), 'game': {'id': pick['id'], 't': pick['t'], 's': pick['s']} if pick else None})
+            if path == '/api/portmaster':
+                pid = str(data.get('id') or '')
+                res = thor_v2.install_portmaster_wrapper(pid, tandem.library.roots, HOME)
+                if res.get('ok'):
+                    tandem.library.scan()
+                    tandem.publish('library')
+                return self.send(200, res)
+            if path == '/api/dock_cockpit':
+                act = str(data.get('action') or '')
+                if act == 'mode':
+                    return self.send(200, thor_v2.apply_dock_resolution(str(data.get('mode') or ''), xprop_fn=_xprop_set, home=HOME))
+                if act == 'audio':
+                    return self.send(200, thor_v2.switch_dock_audio_target(str(data.get('target') or 'speaker'), telemetry, dsp_mode=load_config().get('speaker_dsp', 'cinema')))
+                return self.send(200, thor_v2.dock_cockpit_status(telemetry))
+            if path == '/api/timemachine':
+                gid = str(data.get('id') or (tandem.run or {}).get('id', ''))
+                act = str(data.get('action') or 'list')
+                gm = tandem.library.games.get(gid) or (tandem.run or {})
+                emu = (tandem.run or {}).get('emu') or ''
+                if not emu and gm.get('s'):
+                    emu = emulator(gm['s'])[0] or ''
+                if act == 'capture':
+                    mom = None
+                    if not tandem.dry and tandem.run and tandem.run.get('id') == gid:
+                        mom = tandem.moments.snapshot_now(gid)
+                    if not mom and (STATE / 'moments' / f'{gid}.jpg').is_file():
+                        mom = STATE / 'moments' / f'{gid}.jpg'
+                    return self.send(200, thor_v2.timemachine_capture(gid, gm, emu, saves, moment_img_path=mom, force=bool(data.get('force', True)), home=HOME))
+                if act == 'restore':
+                    return self.send(200, thor_v2.timemachine_restore(gid, str(data.get('snap_id') or ''), gm, emu, saves, home=HOME))
+                return self.send(200, {'snapshots': thor_v2.timemachine_list(gid)})
             if path == '/api/wol':
                 mac = str(data.get('mac') or load_config().get('wol_mac') or '')
                 return self.send(200, telemetry.wake_on_lan(mac))

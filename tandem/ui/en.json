@@ -161,7 +161,7 @@
     "ffmpeg nicht gefunden.": "ffmpeg not found.",
     "Noch keine 30s-Szenen im Puffer (Replay-Puffer einschalten und kurz spielen).": "No 30s scenes in buffer yet (enable Replay Buffer and play briefly).",
     "Clip konnte nicht zusammengesetzt werden.": "Clip could not be assembled.",
-    "Karte": "Card",
+    "Karte": "Map",
     "Inventar": "Inventory",
     "Tagebuch": "Journal",
     "Charakter": "Character",
@@ -1805,7 +1805,148 @@
     "Streamt deine PS5 oder PS4 in 1080p 60 Hz HEVC samt DualSense-Touchpad & PS-Taste unten.": "Streams your PS5 or PS4 in 1080p 60 Hz HEVC with DualSense touchpad & PS button below.",
     "PlayStation 5 & 4 Remote Play": "PlayStation 5 & 4 Remote Play",
     "TV / Monitor verbunden (Bild & Ton aktiv).": "TV / monitor connected (video & audio active).",
-    "⚠️ USB-C erkannt, aber kein Monitor-Signal (DP-1). Tipp: Nach Standby einmal neu starten oder am Monitor 1080p / USB 2.0 wählen.": "⚠️ USB-C detected, but no display signal (DP-1). Tip: Reboot once after sleep or select 1080p / USB 2.0 on the monitor."
+    "⚠️ USB-C erkannt, aber kein Monitor-Signal (DP-1). Tipp: Nach Standby einmal neu starten oder am Monitor 1080p / USB 2.0 wählen.": "⚠️ USB-C detected, but no display signal (DP-1). Tip: Reboot once after sleep or select 1080p / USB 2.0 on the monitor.",
+    "Lupe": "HUD Zoom",
+    "Schnell-Slots": "Quick Slots",
+    "⏳ Zeitstrahl": "⏳ Timeline",
+    "📺 Dock-Pult": "📺 Desk Dock",
+    "📺 Schreibtisch-Dock-Cockpit bereit": "📺 Desk Dock Cockpit ready",
+    "⊞ Standard-Ansicht": "⊞ Standard View",
+    "🌑 Unten aus (0 W)": "🌑 Bottom Off (0 W)",
+    "MONITOR-AUFLÖSUNG & BILDWIEDERHOLRATE": "MONITOR RESOLUTION & REFRESH RATE",
+    "TON-AUSGANG": "AUDIO OUTPUT",
+    "Live-Telemetrie aktiv": "Live telemetry active",
+    "1080p · 60 Hz (Sicher)": "1080p · 60 Hz (Safe)",
+    "1080p · 120 Hz": "1080p · 120 Hz",
+    "1440p · 60 Hz": "1440p · 60 Hz",
+    "4K · 60 Hz": "4K · 60 Hz",
+    "📺 Monitor / TV": "📺 Monitor / TV",
+    "🔊 Thor-Lautsprecher": "🔊 Thor Speakers",
+    "🎧 Kopfhörer / AirPods": "🎧 Headphones / AirPods",
+    "⚡ Schnellmenü": "⚡ Quick Menu",
+    "📸 Screenshot": "📸 Screenshot",
+    "✕ Spiel beenden": "✕ Quit Game",
+    "Minimap (Oben rechts)": "Minimap (Top Right)",
+    "Minimap (Unten links)": "Minimap (Bottom Left)",
+    "Questlog (Rechts)": "Quest Log (Right)",
+    "Lebensleiste (Oben)": "Health Bar (Top)",
+    "Kleiner Text (Unten)": "Subtitles (Bottom)",
+    "Minimap": "Minimap",
+    "Questlog": "Quest Log",
+    "Lebensleiste": "Health Bar",
+    "Kleiner Text": "Subtitles",
+    "👆 Klick: An": "👆 Tap: On",
+    "👆 Klick: Aus": "👆 Tap: Off",
+    "📐 Rahmen ziehen": "📐 Draw Frame",
+    "✓ Fertig": "✓ Done",
+    "+ 2. Fenster": "+ 2nd View",
+    "1 Fenster": "1 View",
+    "Eigener Bereich": "Custom Region",
+    "Vorschau des oberen Bildschirms – ziehe mit dem Finger einen Rahmen um Minimap oder HUD.": "Top screen preview — drag a box around your minimap or HUD.",
+    "🔍 Live-HUD-Lupe bereit\nStarte oder fokussiere oben dein Spiel – der gewählte Ausschnitt erscheint hier live vergrößert.": "🔍 Live HUD Zoom ready\nFocus your game on the top screen — the selected region appears magnified here.",
+    "📍 Karte tippen…": "📍 Tap map…",
+    "+ Pin setzen": "+ Drop Pin",
+    "📍 Ort": "📍 Place",
+    "⛩️ Schrein / Ziel": "⛩️ Shrine",
+    "⛩️ Schrein": "⛩️ Shrine",
+    "💀 Boss": "💀 Boss",
+    "💎 Schatz / Item": "💎 Item",
+    "💎 Schatz": "💎 Item",
+    "Erledigte löschen": "Clear Done",
+    "Karte wechseln": "Switch Map",
+    "Kein Status": "No Status",
+    "▶ Spiele gerade": "▶ Playing",
+    "📌 Warteliste": "📌 Backlog",
+    "🏆 Durchgespielt": "🏆 Beaten",
+    "⏸ Pausiert": "⏸ Paused",
+    "Spiele gerade": "Playing",
+    "Warteliste": "Backlog",
+    "Durchgespielt": "Beaten",
+    "Status (Backlog)": "Status (Backlog)",
+    "📸 Jetzt sichern": "📸 Snapshot Now",
+    "↺ Zurückreisen": "↺ Time-Travel",
+    "⏳ Noch keine Zeitstrahl-Stände gespeichert.\nTandem legt nach jeder Spielrunde automatisch einen Schnappschuss samt Bild an – oder tippe oben auf „Jetzt sichern“.": "⏳ No timeline snapshots yet.\nTandem captures a save snapshot with screenshot after each session — or tap 'Snapshot Now' above.",
+    "▶ Gameplay-Vorschau": "▶ Gameplay Preview",
+    "Video-Vorschau im Showcase": "Gameplay Video Preview",
+    "Spielt auf dem oberen Bildschirm nach kurzem Verweilen lautlos eine flüssige Gameplay-Vorschau ab (0 % CPU beim Scrollen, kein Fokus-Klau).": "Plays a silent micro-gameplay preview on the top screen after pausing on a tile (0% CPU while scrolling).",
+    "Schreibtisch-Dock-Cockpit (unten)": "Desk Dock Cockpit (Bottom)",
+    "Verwandelt den unteren OLED-Bildschirm am externen Monitor automatisch in ein Tisch-Cockpit mit Auflösungs-Wähler, Ton-Umschalter und Live-Telemetrie.": "Turns the bottom OLED into a desk command console with resolution selector, audio switcher & live telemetry when docked.",
+    "Native ARM64-Ports (PortMaster)": "Native ARM64 Ports (PortMaster)",
+    "Steam / GOG / PC-Klassiker": "Steam / GOG / PC Classics",
+    "3DS-Aktivitätslogbuch": "3DS Activity Log",
+    "Backlog-Roulette": "Backlog Roulette",
+    "Monatsverlauf (12 Monate)": "Monthly History (12 Months)",
+    "Sitzungen & Ø Dauer": "Sessions & Avg. Length",
+    "Letzte 7 Tage & Serie": "Last 7 Days & Streak",
+    "Backlog-Stempel": "Backlog Stamps",
+    "🎲 25-Minuten-Runde (Kurz & knackig)": "🎲 25-Minute Pick (Quick Session)",
+    "▶ Angefangenes Spiel weiterspielen": "▶ Continue Started Game",
+    "✨ Ungespielte Perle entdecken": "✨ Discover Unplayed Gem",
+    "Würfeln": "Spin",
+    "Erkannte ARM64-Engines & PortMaster-Brücke": "Detected ARM64 Engines & PortMaster Bridge",
+    "✓ Eingerichtet": "✓ Ready",
+    "Bereit zum Einrichten": "Assets Found — Setup",
+    "Spieldateien fehlen": "Game Assets Missing",
+    "Richte nativen ARM64-Port ein …": "Setting up native ARM64 port …",
+    "Kein passendes Spiel gefunden.": "No matching game found.",
+    "Ungültiger Status.": "Invalid status.",
+    "3DS-Aktivitätslogbuch, Backlog-Roulette, Serien-Tage, 7-Tage- & 12-Monats-Verlauf und deine meistgespielten Spiele.": "3DS Activity Log, Backlog Roulette, play streaks, 7-day & 12-month history, and your most-played games.",
+    "Erkennt installierte Spieldateien von Balatro, Celeste, Stardew Valley, Diablo I, Heroes II und Morrowind und richtet sie mit 1 Tipp als ~3-W-ARM64-Linux-Port ohne Wine/Proton ein.": "Detects installed game files for Balatro, Celeste, Stardew Valley, Diablo I, Heroes II & Morrowind and sets them up in 1 tap as ~3 W native ARM64 Linux ports without Wine/Proton.",
+    "Aufgezeichnete Spielzeit über alle Spiele auf dem Thor (wie im Nintendo-3DS-Aktivitätslogbuch).": "Recorded play time across all games on the Thor (Nintendo 3DS Activity Log style).",
+    "Wie oft du ein Spiel gestartet hast und wie lange eine typische Runde dauert.": "How many times you launched games and your average session length.",
+    "Spielzeit der letzten sieben Tage sowie deine aktuelle tägliche Spielserie.": "Play time over the last seven days plus your current daily play streak.",
+    "Wie viele Spiele deiner Bibliothek bereits angespielt wurden.": "How many titles in your library have been played so far.",
+    "Deinen Status pro Spiel setzt du jederzeit über die Taste „+“ (Optionen) auf einer Spielkachel.": "Set each game's status anytime via the '+' (Options) button on any game tile.",
+    "Wählt ein kurzes Handheld-, Arcade- oder Indie-Spiel (≤ 6 Std.) aus deiner Sammlung für zwischendurch.": "Picks a short handheld, arcade, or indie title (≤ 6 h) from your collection for a quick session.",
+    "Wählt einen Titel mit Status „Spiele gerade“ oder bereits begonnener Spielzeit, der noch nicht durchgespielt ist.": "Picks a title marked 'Playing' or already started that hasn't been beaten yet.",
+    "Springt zu einem installierten Spiel deiner Bibliothek mit 0 Minuten Spielzeit.": "Jumps to an installed game in your library with 0 minutes of play time.",
+    "Tandem sucht automatisch in Steam, Heroic, Games und ROMs/ports nach deinen Originaldateien und startet sie nativ unter ARM64 (~3 W statt Proton).": "Tandem scans Steam, Heroic, Games & ROMs/ports for your original game files and launches them natively on ARM64 (~3 W instead of Proton).",
+    "📸 Jetzt Zeitkapsel sichern": "📸 Snapshot Now",
+    "↺ Zeitreise hierhin": "↺ Time-Travel",
+    "⏳ STAND": "⏳ SAVE",
+    "Manuell gesichert": "Manual Snapshot",
+    "Automatisch gesichert": "Auto Snapshot",
+    "Vor Zeitreise (Schutz)": "Pre-Restore Backup",
+    "⏳ Noch keine Zeitkapseln für dieses Spiel.\nTandem sichert beim Beenden geänderte Spielstände samt Screenshot automatisch – oder tippe oben rechts auf „📸 Jetzt Zeitkapsel sichern“.": "⏳ No time capsules for this game yet.\nTandem saves changed game data with screenshot on exit — or tap '📸 Snapshot Now' above.",
+    "Minimap OR": "Minimap TR",
+    "Minimap UL": "Minimap BL",
+    "HUD Oben": "Top HUD",
+    "⛩️ Ziel": "⛩️ Goal",
+    "Erledigte ausblenden": "Hide completed",
+    "Gesichert.": "Saved.",
+    "Zeitkapsel": "Snapshot",
+    "Zeitkapsel mit aktuellem Spielstand angelegt.": "Snapshot saved with current save state.",
+    "Zeitkapsel nicht gefunden.": "Snapshot not found.",
+    "Archivdatei fehlt.": "Archive file missing.",
+    "Metadaten beschädigt.": "Metadata corrupted.",
+    "Noch kein Spielstand für dieses Spiel vorhanden.": "No save state found for this game yet.",
+    "Noch kein Spielstand gefunden.": "No save state found yet.",
+    "Keine verbundenen Kopfhörer / AirPods gefunden.": "No connected headphones / AirPods found.",
+    "Ton auf Kopfhörer / AirPods geschaltet.": "Audio switched to headphones / AirPods.",
+    "Ton auf Monitor / TV geschaltet.": "Audio switched to monitor / TV.",
+    "Ton auf Thor-Lautsprecher geschaltet.": "Audio switched to Thor speakers.",
+    "Vorschau": "Preview",
+    "Mär": "Mar",
+    "  (Aktuellster)": "  (Latest)",
+    "Balatro (ARM64 Native LÖVE)": "Balatro (ARM64 Native LÖVE)",
+    "Läuft über LÖVE 11 ARM64 nativ bei ~3,2 W & 120 FPS komplett ohne Wine/Proton.": "Runs natively on LÖVE 11 ARM64 at ~3.2 W & 120 FPS with zero Wine/Proton overhead.",
+    "Startet über .NET ARM64 direkt ohne x86-Emulation in 1 Sekunde.": "Launches natively on .NET ARM64 in 1 second without x86 emulation.",
+    "Natives 64-Bit-.NET mit halbem Akkuverbrauch und 0 RPM Lüfter.": "Native 64-bit .NET with half the battery draw and 0 RPM fan.",
+    "1080p-Breitbild, 120 Hz & Gamepad-Steuerung über DevilutionX ARM64.": "1080p widescreen, 120 Hz & gamepad controls via DevilutionX ARM64.",
+    "Natives ARM64-fheroes2 mit Touch- & Controller-Unterstützung.": "Native ARM64 fheroes2 with touch & controller support.",
+    "Natives ARM64-OpenMW mit flüssigen 60–120 FPS statt x86-Overhead.": "Native ARM64 OpenMW with smooth 60–120 FPS instead of x86 overhead.",
+    "🗺️ Taktische Entdecker-Karte · Tippe oben auf „+ Pin setzen“, um Schreine, Bosse & Fundorte zu markieren\n(Eigene Kartenbilder in ~/Pictures/Maps oder ROMs/<System>/maps werden automatisch geladen)": "🗺️ Tactical explorer map · Tap “+ Drop Pin” above to mark shrines, bosses & finds\n(Custom map images in ~/Pictures/Maps or ROMs/<System>/maps load automatically)",
+    "Offline-Sprachpaket Deutsch (en_de) noch nicht geladen.": "Offline German language pack (en_de) not downloaded yet.",
+    "Kein Wort gewählt.": "No word selected.",
+    "Kein Bildschirmbild gefunden.": "No screen capture found.",
+    "Französisch → Deutsch": "French → English",
+    "Ungültiger Bildbereich.": "Invalid screen region.",
+    "Übersetzer-Engine ist noch nicht installiert.": "Translator engine is not installed yet.",
+    "Bitte zuerst das Offline-Sprachpaket installieren (1 Klick).": "Please install the offline language pack first (1 tap).",
+    "Sprachausgabe nicht verfügbar.": "Voice output unavailable.",
+    "Übersetzer-Worker hat nicht geantwortet.": "Translator worker did not respond.",
+    "Oberer Bildschirm konnte nicht gelesen werden.": "Could not capture top screen.",
+    "Kein Text im gewählten Bildbereich erkannt.": "No text detected in selected region."
   },
   "rules": [
     [
@@ -3017,12 +3158,76 @@
       "PS5 wake failed: {1}"
     ],
     [
+      "Externer Ausgang: (.+)  ·  (.+)",
+      "External Output: {1}  ·  {2}"
+    ],
+    [
+      "✓ (\\d+)/(\\d+) \\((\\d+) %\\)",
+      "✓ {1}/{2} ({3}%)"
+    ],
+    [
+      "🎲 Vorschlag: (.+)",
+      "🎲 Picked: {1}"
+    ],
+    [
+      "(\\d+) Starts · Ø (.+)",
+      "{1} sessions · Avg {2}"
+    ],
+    [
+      "(.+) · 🔥 (\\d+) Tage",
+      "{1} · 🔥 {2}-day streak"
+    ],
+    [
+      "(\\d+) aktiv · (\\d+) erkannt",
+      "{1} active · {2} detected"
+    ],
+    [
+      "Monitor-Modus auf (.+) gesetzt\\.",
+      "Monitor mode set to {1}."
+    ],
+    [
+      "„(.+)“ als nativer ARM64-Port eingerichtet\\.",
+      "'{1}' configured as native ARM64 port."
+    ],
+    [
       "(.+) · (.+)",
       "{1} · {2}"
     ],
     [
       "(.+) …",
       "{1} …"
+    ],
+    [
+      "^Spieldateien für (.+) wurden noch nicht gefunden \\(Steam / GOG / ROMs/ports\\)\\.$",
+      "Game files for \\1 were not found yet (Steam / GOG / ROMs/ports)."
+    ],
+    [
+      "^Spielstand auf (.+) zurückgesetzt \\(vorheriger Stand gesichert\\)\\.$",
+      "Save state restored to \\1 (previous state backed up)."
+    ],
+    [
+      "^Monitor-Modus auf (.+) gesetzt\\.$",
+      "Monitor mode set to \\1."
+    ],
+    [
+      "^Ungültiger Modus: (.+)$",
+      "Invalid mode: \\1"
+    ],
+    [
+      "^Unbekanntes Ziel: (.+)$",
+      "Unknown target: \\1"
+    ],
+    [
+      "^(\\d+) Einträge$",
+      "\\1 items"
+    ],
+    [
+      "^(\\d+) Spiele bereit$",
+      "\\1 games ready"
+    ],
+    [
+      "^(.+) gespielt · Kosmos starten$",
+      "\\1 played · Launch universe"
     ]
   ]
 }

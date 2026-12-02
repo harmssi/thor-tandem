@@ -558,6 +558,11 @@ def draw(win, p):
     else:
         f_acts.append(('Zufallsspiel', lambda: (close(win), win.pick_random()), ui.faded(FOCUS, .18), FOCUS))
         f_acts.append(('Bildschirmschoner', lambda: (close(win), win.post('api/saver', {'open': True})), RAISED, TEXT))
+    dc_on = bool(getattr(win, 'DOCK_COCKPIT_FORCE', False)
+                 or ((win.DOCK or {}).get('connected') and win.CFG.get('dock_cockpit', True) and not getattr(win, 'DOCK_COCKPIT_HIDE', False)))
+    f_acts.append(('📺 Dock-Pult',
+                   lambda: (setattr(win, 'DOCK_COCKPIT_FORCE', not dc_on), setattr(win, 'DOCK_COCKPIT_HIDE', dc_on), close(win)),
+                   ui.faded(LIVE, .22) if dc_on else RAISED, LIVE if dc_on else TEXT))
     f_acts.append(('■ AirPlay' if ap_run else '📱 AirPlay',
                    lambda: (close(win), win.post('api/airplay', {'action': 'toggle', 'screen': 'bottom'},
                                                  then=lambda r: r and win.toast(r.get('error') or r.get('text', '')))),
@@ -613,7 +618,7 @@ def quick_translate(win):
         # Switch bespoke companion to Werkzeuge tab or Dual-Screen deck to Übersetzen tab, then activate translator
         if hasattr(dk, 'TABS') and hasattr(dk, 'univ') and len(dk.TABS) >= 2:
             dk.set_tab(len(dk.TABS) - 1)
-            dk.univ().set_tab(7)
+            dk.univ().set_tab(9)
             dk.univ().tr_view.capture_now()
             win.memo.pop('open_translate', None)
         elif hasattr(dk, 'sub') and hasattr(dk, 'set_tab'):
@@ -621,7 +626,7 @@ def quick_translate(win):
             dk.sub.tr_view.capture_now()
             win.memo.pop('open_translate', None)
         elif hasattr(dk, 'tr_view'):
-            dk.set_tab(7)
+            dk.set_tab(9)
             dk.tr_view.capture_now()
             win.memo.pop('open_translate', None)
     win.update()

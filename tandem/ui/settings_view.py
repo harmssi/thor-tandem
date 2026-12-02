@@ -33,7 +33,7 @@ CATS = [  # id, title, icon, icon colour, what the top screen says while the lis
     ('onoff', 'Ein / Aus', 'off', '#ff453a', 'Standby, Neustart, Ausschalten und der Desktop.'),
 ]
 AREAS = [c for c in CATS if c]
-TITLES = {c[0]: c[1] for c in AREAS} | {'controls>map': 'Tastenbelegung', 'network>wifi': 'WLAN', 'bluetooth>dev': 'Gerät', 'library>restore': 'Wiederherstellen', 'library>stats': 'Spielzeit & Statistik', 'library>sysbackup': 'Linux- & Tandem-Backup', 'library>storage': 'Android- & Linux-Speicher', 'library>cleanup': 'Speicher-Bereinigung', 'library>compress': 'Spiele schrumpfen (CHD / RVZ)', 'updates>companions': 'Spiel-Begleiter', 'updates>apps': 'Emulatoren & Quellen', 'updates>native': 'Switch Nativ (Banana & Peanuts)'}
+TITLES = {c[0]: c[1] for c in AREAS} | {'controls>map': 'Tastenbelegung', 'network>wifi': 'WLAN', 'bluetooth>dev': 'Gerät', 'library>restore': 'Wiederherstellen', 'library>stats': 'Spielzeit & Statistik', 'library>ports': 'Native ARM64-Ports (PortMaster)', 'library>sysbackup': 'Linux- & Tandem-Backup', 'library>storage': 'Android- & Linux-Speicher', 'library>cleanup': 'Speicher-Bereinigung', 'library>compress': 'Spiele schrumpfen (CHD / RVZ)', 'updates>companions': 'Spiel-Begleiter', 'updates>apps': 'Emulatoren & Quellen', 'updates>native': 'Switch Nativ (Banana & Peanuts)'}
 ICONS = {
     'screens': '<rect x="5" y="3" width="14" height="8" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="5" y="13" width="14" height="8" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.8"/>',
     'light': '<circle cx="12" cy="12" r="4.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 2.5v2.6M12 18.9v2.6M2.5 12h2.6M18.9 12h2.6M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
@@ -95,6 +95,12 @@ def need(win):
         if sb is None or time.time() - getattr(win, 'sysbk_at', 0) > (3 if sb_running else 20):
             win.sysbk_at = time.time()
             win.call('api/sysbackup', then=lambda r: r and (setattr(win, 'SYSBK', r), win.update()))
+        if page_of(win) in ('library', 'library>ports') and time.time() - getattr(win, 'pm_at', 0) > 15:
+            win.pm_at = time.time()
+            win.call('api/portmaster', then=lambda r: r and (setattr(win, 'PM_SCAN', r), win.update()))
+        if page_of(win) == 'library>stats' and time.time() - getattr(win, 'stats_at', 0) > 10:
+            win.stats_at = time.time()
+            win.call('api/stats', then=lambda r: r and (setattr(win, 'STATS_V2', r), win.update()))
     if page_of(win) == 'perf' and time.time() - getattr(win, 'ptele_at', 0) > 15:
         win.ptele_at = time.time()
         win.call('api/telemetry', then=lambda r: r and setattr(win, 'QTELE', r))
@@ -185,6 +191,8 @@ def groups(win, page):
                        'Spielt YouTube, Plex oder Hintergrundmusik über Kopfhörer weiter, wenn der Deckel geschlossen wird (nur Bildschirme & Lichter aus).'),
                 toggle('Am TV / Monitor abdunkeln', CFG.get('dock_dim', True), lambda v: config_set(win, dock_dim=v),
                        'Dunkelt die beiden eingebauten OLED-Bildschirme automatisch ab, sobald ein USB-C-Monitor oder Fernseher angeschlossen ist.'),
+                toggle('Schreibtisch-Dock-Cockpit (unten)', CFG.get('dock_cockpit', True), lambda v: config_set(win, dock_cockpit=v),
+                       'Verwandelt den unteren OLED-Bildschirm am externen Monitor automatisch in ein Tisch-Cockpit mit Auflösungs-Wähler, Ton-Umschalter und Live-Telemetrie.'),
                 choice('Am Ladegerät', [('doze', 'Erreichbar'), ('sleep', 'Tiefschlaf')], CFG.get('charger_standby', 'doze'),
                        lambda v: config_set(win, charger_standby=v),
                        'Erreichbar: Bildschirme, Ton und Lichter aus, Spiel pausiert, aber WLAN und Downloads laufen weiter. Tiefschlaf: legt das Gerät ganz schlafen.')]
@@ -576,6 +584,9 @@ def groups(win, page):
             toggle('3D-Spielehüllen & Modul-Vorschau', CFG.get('showcase_3d', True),
                    lambda v: config_set(win, showcase_3d=v),
                    'Präsentiert auf dem oberen 120-Hz-OLED schwebende 3D-Spielehüllen im Originalformat samt herausgleitendem Spielmodul bzw. Disc (iiSU-Stil).'),
+            toggle('Video-Vorschau im Showcase', CFG.get('stage_video', True),
+                   lambda v: config_set(win, stage_video=v),
+                   'Spielt auf dem oberen Bildschirm nach kurzem Verweilen lautlos eine flüssige Gameplay-Vorschau ab (0 % CPU beim Scrollen, kein Fokus-Klau).'),
             toggle('Plattform-Rahmen', CFG.get('overlays', True), lambda v: (win.comp_cache.clear(), config_set(win, overlays=v)),
                    'Legt farbige Konsolen-Rahmen und Plattform-Abzeichen (Cocoon) um die Spiele-Cover.'),
             choice('Animationen', [('full', 'Flüssig'), ('reduced', 'Reduziert')], CFG.get('motion') or 'full',
@@ -590,9 +601,15 @@ def groups(win, page):
     if page == 'library':
         played_map = win.L.get('played') or {}
         total_secs = sum(int(p.get('secs') or 0) for p in played_map.values() if isinstance(p, dict))
+        pm_s = getattr(win, 'PM_SCAN', None) or {}
+        pm_val = (f'{pm_s.get("installed_count", 0)} aktiv · {pm_s.get("ready_count", 0)} erkannt'
+                  if pm_s else 'Steam / GOG / PC-Klassiker')
         rows = [{'k': 'info', 't': 'Spiele', 'v': str(len(win.L['games'])), 'help': 'Alle Spiele, die Tandem gefunden hat.'},
                 {'k': 'link', 't': 'Spielzeit & Statistik', 'v': ui.hours(total_secs) if total_secs else 'noch nichts gespielt',
-                 'fn': lambda: go_page(win, 'library>stats'), 'help': 'Gesamtspielzeit, letzte 7 Tage und deine meistgespielten Spiele auf dem Thor.'},
+                 'fn': lambda: go_page(win, 'library>stats'), 'help': '3DS-Aktivitätslogbuch, Backlog-Roulette, Serien-Tage, 7-Tage- & 12-Monats-Verlauf und deine meistgespielten Spiele.'},
+                {'k': 'link', 't': 'Native ARM64-Ports (PortMaster)', 'v': pm_val,
+                 'fn': lambda: go_page(win, 'library>ports'),
+                 'help': 'Erkennt installierte Spieldateien von Balatro, Celeste, Stardew Valley, Diablo I, Heroes II und Morrowind und richtet sie mit 1 Tipp als ~3-W-ARM64-Linux-Port ohne Wine/Proton ein.'},
                 {'k': 'info', 't': 'Spieleordner', 'v': 'ROMs/<System>', 'help': 'Spiele gehören in einen Ordner „ROMs“ auf der Karte oder im Gerät, je System ein Unterordner (wie bei ES-DE).'},
                 {'k': 'button', 't': 'Neu einlesen und Cover laden', 'fn': lambda: win.start({'id': 'rescan', 's': 'app'}), 'help': 'Sucht neue Spiele und lädt fehlende Cover aus dem Netz.'}]
         SV = win.SAVES or {}
@@ -811,11 +828,16 @@ def groups(win, page):
                              'help': 'Die Android-Partition ist bereits auf dem Minimum.'}],
                  'Wichtig: Deine Linux-Installation, Tandem und alle Spiele bleiben komplett erhalten; nur die Android-Nutzerdaten werden auf Werkseinstellung gesetzt.')]
     if page == 'library>stats':
+        st2 = getattr(win, 'STATS_V2', None) or {}
         played_map = win.L.get('played') or {}
         sessions = win.L.get('sessions') or {}
+        backlog = win.L.get('backlog') or {}
         games_by_id = {g['id']: g for g in (win.L.get('games') or []) + (win.L.get('apps') or [])}
-        total_secs = sum(int(p.get('secs') or 0) for p in played_map.values() if isinstance(p, dict))
-        played_cnt = sum(1 for p in played_map.values() if isinstance(p, dict) and int(p.get('secs') or 0) > 0)
+        total_secs = int(st2.get('total_secs') if 'total_secs' in st2 else sum(int(p.get('secs') or 0) for p in played_map.values() if isinstance(p, dict)))
+        played_cnt = int(st2.get('played_count') if 'played_count' in st2 else sum(1 for p in played_map.values() if isinstance(p, dict) and int(p.get('secs') or 0) > 0))
+        tot_sess = int(st2.get('total_sessions') or sum(max(1, int(p.get('sessions') or 1)) for p in played_map.values() if isinstance(p, dict) and int(p.get('secs') or 0) > 0))
+        avg_secs = int(st2.get('avg_session_secs') or (round(total_secs / tot_sess) if tot_sess else 0))
+        streak = int(st2.get('streak_days') or 0)
         now = time.time()
         wdays = ('Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So')
         day_rows, week_secs = [], 0
@@ -826,18 +848,104 @@ def groups(win, page):
             week_secs += ds
             lbl = 'Heute' if d == 0 else 'Gestern' if d == 1 else f'{wdays[tm.tm_wday]}, {tm.tm_mday:02d}.{tm.tm_mon:02d}.'
             day_rows.append({'k': 'info', 't': lbl, 'v': ui.hours(ds) if ds > 0 else '–', 'help': f'Spielzeit am {key_d}.'})
-        summary = [{'k': 'info', 't': 'Gesamtspielzeit', 'v': ui.hours(total_secs) if total_secs else '0 Min.', 'help': 'Aufgezeichnete Spielzeit über alle Spiele auf dem Thor.'},
-                   {'k': 'info', 't': 'Letzte 7 Tage', 'v': ui.hours(week_secs) if week_secs else '0 Min.', 'help': 'Spielzeit in den letzten sieben Tagen.'},
-                   {'k': 'info', 't': 'Gespielte Titel', 'v': f'{played_cnt} von {len(win.L.get("games") or [])}', 'help': 'Wie viele Spiele deiner Bibliothek bereits gestartet wurden.'}]
-        ranked = sorted(((gid, p) for gid, p in played_map.items() if isinstance(p, dict) and int(p.get('secs') or 0) > 0),
-                        key=lambda kv: int(kv[1].get('secs') or 0), reverse=True)[:10]
-        top_rows = [{'k': 'info', 't': (games_by_id.get(gid) or {}).get('t') or gid,
-                     'sub': (win.sys_name(games_by_id[gid]) if gid in games_by_id else '') + (f' · zuletzt {ui.ago(p["last"])}' if p.get('last') else ''),
-                     'v': ui.hours(int(p.get('secs') or 0)),
-                     'help': f'Insgesamt {ui.hours(int(p.get("secs") or 0))} gespielt.'} for gid, p in ranked]
-        return [('Übersicht', summary, None),
-                ('Meistgespielt', top_rows or [{'k': 'info', 't': 'Noch keine Spiele gespielt', 'v': '', 'help': 'Starte ein Spiel – Tandem zählt die Spielzeit automatisch mit.'}], None),
-                ('Letzte 7 Tage', day_rows, None)]
+        bl_c = st2.get('backlog_counts') or {
+            'playing': sum(1 for v in backlog.values() if v == 'playing'),
+            'queue': sum(1 for v in backlog.values() if v == 'queue'),
+            'beaten': sum(1 for v in backlog.values() if v == 'beaten'),
+            'paused': sum(1 for v in backlog.values() if v == 'paused'),
+        }
+        summary = [
+            {'k': 'info', 't': 'Gesamtspielzeit', 'v': ui.hours(total_secs) if total_secs else '0 Min.',
+             'help': 'Aufgezeichnete Spielzeit über alle Spiele auf dem Thor (wie im Nintendo-3DS-Aktivitätslogbuch).'},
+            {'k': 'info', 't': 'Sitzungen & Ø Dauer', 'v': f'{tot_sess} Starts · Ø {ui.hours(avg_secs)}' if tot_sess else '0 Starts',
+             'help': 'Wie oft du ein Spiel gestartet hast und wie lange eine typische Runde dauert.'},
+            {'k': 'info', 't': 'Letzte 7 Tage & Serie', 'v': (ui.hours(week_secs) if week_secs else '0 Min.') + (f' · 🔥 {streak} Tage' if streak >= 2 else ''),
+             'help': 'Spielzeit der letzten sieben Tage sowie deine aktuelle tägliche Spielserie.'},
+            {'k': 'info', 't': 'Gespielte Titel', 'v': f'{played_cnt} von {len(win.L.get("games") or [])}',
+             'help': 'Wie viele Spiele deiner Bibliothek bereits angespielt wurden.'},
+            {'k': 'info', 't': 'Backlog-Stempel',
+             'v': f'▶ {bl_c.get("playing", 0)} · 📌 {bl_c.get("queue", 0)} · 🏆 {bl_c.get("beaten", 0)}',
+             'help': 'Deinen Status pro Spiel setzt du jederzeit über die Taste „+“ (Optionen) auf einer Spielkachel.'},
+        ]
+
+        def _spin_roulette(mode):
+            def _picked(r):
+                gm = (r or {}).get('game')
+                if not gm:
+                    return win.toast('Kein passendes Spiel gefunden.')
+                win.ui_haptic()
+                win.toast(f'🎲 Vorschlag: {gm["t"]}')
+                win.S = {'tab': 1, 'sys': gm['s'], 'i': 0}
+                for idx_g, it_g in enumerate(win.items()):
+                    if it_g.get('id') == gm['id']:
+                        win.S['i'] = idx_g
+                        break
+                win.push()
+            win.post('api/roulette', {'mode': mode}, then=_picked)
+
+        roulette_rows = [
+            {'k': 'button', 't': '🎲 25-Minuten-Runde (Kurz & knackig)', 'v': 'Würfeln',
+             'fn': lambda: _spin_roulette('quick25'),
+             'help': 'Wählt ein kurzes Handheld-, Arcade- oder Indie-Spiel (≤ 6 Std.) aus deiner Sammlung für zwischendurch.'},
+            {'k': 'button', 't': '▶ Angefangenes Spiel weiterspielen', 'v': 'Würfeln',
+             'fn': lambda: _spin_roulette('continue'),
+             'help': 'Wählt einen Titel mit Status „Spiele gerade“ oder bereits begonnener Spielzeit, der noch nicht durchgespielt ist.'},
+            {'k': 'button', 't': '✨ Ungespielte Perle entdecken', 'v': 'Würfeln',
+             'fn': lambda: _spin_roulette('unplayed'),
+             'help': 'Springt zu einem installierten Spiel deiner Bibliothek mit 0 Minuten Spielzeit.'},
+        ]
+        top_api = st2.get('top_games')
+        if top_api:
+            top_rows = [{
+                'k': 'info', 't': g['t'],
+                'sub': f'{g.get("sys", "")} · {g.get("sessions", 1)}× gespielt · Ø {ui.hours(int(g.get("avg_secs") or 0))}',
+                'v': ui.hours(int(g.get('secs') or 0)),
+                'help': f'Insgesamt {ui.hours(int(g.get("secs") or 0))} in {g.get("sessions", 1)} Sitzungen gespielt.',
+            } for g in top_api[:10]]
+        else:
+            ranked = sorted(((gid, p) for gid, p in played_map.items() if isinstance(p, dict) and int(p.get('secs') or 0) > 0),
+                            key=lambda kv: int(kv[1].get('secs') or 0), reverse=True)[:10]
+            top_rows = [{'k': 'info', 't': (games_by_id.get(gid) or {}).get('t') or gid,
+                         'sub': (win.sys_name(games_by_id[gid]) if gid in games_by_id else '') + (f' · zuletzt {ui.ago(p["last"])}' if p.get('last') else ''),
+                         'v': ui.hours(int(p.get('secs') or 0)),
+                         'help': f'Insgesamt {ui.hours(int(p.get("secs") or 0))} gespielt.'} for gid, p in ranked]
+        m12 = [m for m in (st2.get('months_12') or []) if int(m.get('secs') or 0) > 0]
+        m_rows = [{'k': 'info', 't': m['label'], 'v': ui.hours(int(m['secs'])), 'help': f'Spielzeit im Monat {m["ym"]}.'} for m in reversed(m12)]
+        out_st = [
+            ('3DS-Aktivitätslogbuch', summary, None),
+            ('Backlog-Roulette', roulette_rows, None),
+            ('Meistgespielt', top_rows or [{'k': 'info', 't': 'Noch keine Spiele gespielt', 'v': '', 'help': 'Starte ein Spiel – Tandem zählt die Spielzeit automatisch mit.'}], None),
+            ('Letzte 7 Tage', day_rows, None),
+        ]
+        if m_rows:
+            out_st.append(('Monatsverlauf (12 Monate)', m_rows, None))
+        return out_st
+    if page == 'library>ports':
+        pm = getattr(win, 'PM_SCAN', None)
+        if pm is None:
+            return loading
+        items_pm = pm.get('items') or []
+        def _setup_pm(pid):
+            win.toast('Richte nativen ARM64-Port ein …')
+            win.post('api/portmaster', {'id': pid},
+                     then=lambda r: (setattr(win, 'pm_at', 0),
+                                     win.toast('Keine Antwort.' if r is None else r.get('error') or r.get('text', '')),
+                                     win.load(), win.update()))
+        pm_rows = []
+        for it_p in items_pm:
+            st_lbl = ('✓ Eingerichtet' if it_p.get('installed')
+                      else 'Bereit zum Einrichten' if it_p.get('assets_found')
+                      else 'Spieldateien fehlen')
+            pm_rows.append({
+                'k': 'button' if it_p.get('assets_found') else 'info',
+                't': it_p['title'],
+                'v': st_lbl,
+                'sub': it_p.get('asset_dir') or it_p.get('desc', ''),
+                'fn': (lambda pid=it_p['id']: _setup_pm(pid)) if it_p.get('assets_found') else None,
+                'help': it_p.get('desc', ''),
+            })
+        return [('Erkannte ARM64-Engines & PortMaster-Brücke', pm_rows,
+                 'Tandem sucht automatisch in Steam, Heroic, Games und ROMs/ports nach deinen Originaldateien und startet sie nativ unter ARM64 (~3 W statt Proton).')]
     if page == 'library>restore':
         snaps = (win.SAVES or {}).get('snapshots') or []
         if not snaps:

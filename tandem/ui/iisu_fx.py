@@ -927,7 +927,7 @@ def _draw_media_peek(win, p, box_rect, media_kind, spine_col, sys_id, t_pop):
     p.restore()
 
 
-def draw_3d_showcase(win, p, it, t_enter, has_moment, shot_img):
+def draw_3d_showcase(win, p, it, t_enter, has_moment, shot_img, is_preview=False):
     """iiSU-style 3D Retail Box + Cartridge/Disc Pop-Out centered vertically in the right showcase stage."""
     u, W, H = win.u, win.width(), win.height()
     if not it:
@@ -1044,13 +1044,14 @@ def draw_3d_showcase(win, p, it, t_enter, has_moment, shot_img):
     p.fillRect(QRectF(brect.x() + 0.55 * u, brect.y() + 0.3 * u, 1.0, bh - 0.6 * u), ui.rgba(255, 255, 255, 0.18))
 
     if has_moment:
-        blbl = '● Zuletzt im Spiel'
+        blbl = '▶ Gameplay-Vorschau' if is_preview else '● Zuletzt im Spiel'
+        bcol = ui.LIVE if is_preview else ui.FOCUS
         bf = ('u', 1.18, 700, .02)
         b_w = win.width_of(blbl, bf) + 2.0 * u
         b_h = 2.35 * u
         b_rect = QRectF(brect.x() + 0.85 * u, brect.y() + 0.85 * u, b_w, b_h)
-        win.capsule(p, b_rect, ui.rgba(8, 11, 18, 0.84), ui.faded(ui.FOCUS, 0.55))
-        win.text(p, blbl, b_rect.x(), b_rect.y(), bf, ui.FOCUS, b_w, 1, b_h / (1.18 * u))
+        win.capsule(p, b_rect, ui.rgba(8, 11, 18, 0.84), ui.faded(bcol, 0.55))
+        win.text(p, blbl, b_rect.x(), b_rect.y(), bf, bcol, b_w, 1, b_h / (1.18 * u))
 
     p.restore()
     hit_r = brect.adjusted(-sp_w, 0, 3.0 * u if media_kind != 'none' else 0, 0)
