@@ -191,15 +191,69 @@ def cpu_ram():
 
 
 def dock_state(drm_glob='/sys/class/drm/card*-*/status'):
-    """Detect connected external USB-C DisplayPort / HDMI monitors (ignoring internal DSI/eDP/Writeback)."""
-    ext = []
+    """Detect connected external USB-C DisplayPort / HDMI monitors (ignoring internal DSI/eDP/Writeback),
+    plus available DRM modes and stalled USB-C DP link-training detection (e.g. after SM8550 s2idle or 2-lane HBR2)."""
+    ext, modes = [], []
     for p in sorted(glob.glob(drm_glob)):
-        name = Path(p).parent.name  # e.g. card1-DP-1, card1-HDMI-A-1
+        cdir = Path(p).parent
+        name = cdir.name  # e.g. card1-DP-1, card1-HDMI-A-1
         if any(tag in name for tag in ('-DSI-', '-eDP-', '-Writeback-')): continue
         try:
-            if Path(p).read_text().strip() == 'connected': ext.append(name.split('-', 1)[-1])
+            if Path(p).read_text().strip() == 'connected':
+                ext.append(name.split('-', 1)[-1])
+                mp = cdir / 'modes'
+                if mp.is_file():
+                    for m in mp.read_text(errors='ignore').splitlines()[:12]:
+                        ms = m.strip()
+                        if ms and ms not in modes:
+                            modes.append(ms)
         except OSError: pass
-    return {'connected': bool(ext), 'outputs': ext}
+    usb_c_no_dp = False
+    if not ext and drm_glob == '/sys/class/drm/card*-*/status':
+        try:
+            # When a pure USB-C video cable/adapter is plugged in, DWC3 registers usb1/usb2 host buses,
+            # while no downstream USB child device (1-1 / 2-1) enumerates and DP-1 stays disconnected on link failure.
+            if Path('/sys/bus/usb/devices/usb2').exists():
+                has_usb_child = Path('/sys/bus/usb/devices/1-1').exists() or Path('/sys/bus/usb/devices/2-1').exists()
+                if not has_usb_child:
+                    usb_c_no_dp = True
+        except OSError:
+            pass
+    out = {'connected': bool(ext), 'outputs': ext}
+    if modes:
+        out['modes'] = modes
+    if usb_c_no_dp:
+        out['usb_c_no_dp'] = True
+    return out
+
+
+def ensure_kwin_external_dspp_safe(cfg_path=None):
+    """Prevent SM8550 DPU DSPP exhaustion (-EXFULL -119 modeset loop) in KDE Plasma Desktop Mode:
+    DSI-2 (2 DSPPs) + DSI-1 (1 DSPP) leave only 1 DSPP, while DP-1 (>=1080p) uses LM_4/5 (0 DSPPs).
+    Setting `colorPowerTradeoff = PreferAccuracy` on external DP/HDMI outputs makes KWin use shader color instead."""
+    p = Path(cfg_path) if cfg_path else (Path.home() / '.config/kwinoutputconfig.json')
+    if not p.is_file():
+        return {'ok': True, 'changed': False}
+    try:
+        data = json.loads(p.read_text(encoding='utf-8'))
+        changed = False
+        for sec in (data if isinstance(data, list) else ()):
+            if not isinstance(sec, dict) or sec.get('name') != 'outputs':
+                continue
+            for o in (sec.get('data') or ()):
+                if not isinstance(o, dict):
+                    continue
+                cname = str(o.get('connectorName') or '')
+                if cname.startswith(('DP-', 'HDMI-', 'USB-C')) and o.get('colorPowerTradeoff') != 'PreferAccuracy':
+                    o['colorPowerTradeoff'] = 'PreferAccuracy'
+                    changed = True
+        if changed:
+            tmp = p.with_suffix('.json.tmp')
+            tmp.write_text(json.dumps(data, indent=4) + '\n', encoding='utf-8')
+            tmp.replace(p)
+        return {'ok': True, 'changed': changed}
+    except (OSError, ValueError, TypeError) as exc:
+        return {'error': str(exc)}
 
 
 def headphones_active():
@@ -842,7 +896,7 @@ context.modules = [
 
 
 def _parse_sink_ids(status_text):
-    """Extract {'dsp': id, 'speaker': id} from `wpctl status` Audio Sinks & Filters sections."""
+    """Extract {'dsp': id, 'speaker': id, 'dp': id} from `wpctl status` Audio Sinks & Filters sections."""
     out, in_audio_nodes = {}, False
     for line in (status_text or '').splitlines():
         s = line.strip()
@@ -864,6 +918,9 @@ def _parse_sink_ids(status_text):
         if ('thor speaker audio-dsp' in name_part or name_part == 'toravo_speaker_dsp') and '.output' not in name_part:
             if '[stream/' not in rest:
                 out['dsp'] = sid
+        elif 'displayport' in name_part or 'hdmi' in name_part or 'hifi__displayport__sink' in name_part:
+            if '.output' not in name_part and '[stream/' not in rest:
+                out['dp'] = sid
         elif 'built-in audio speaker' in name_part or 'hifi__speaker__sink' in name_part or ('speaker' in name_part and 'dsp' not in name_part and '.output' not in name_part):
             out['speaker'] = sid
     return out
@@ -937,6 +994,11 @@ def _speaker_vol_file():
     return cdir / 'speaker-vol'
 
 
+def _dock_vol_file():
+    cdir = Path(os.environ.get('XDG_CACHE_HOME') or (Path.home() / '.cache')) / 'tandem'
+    return cdir / 'dock-vol'
+
+
 def save_speaker_volume(vol_0_1):
     """Persist user speaker volume (0.0..1.0) so SDDM/DSP restarts never copy unity 1.00 from hardware sink."""
     try:
@@ -945,6 +1007,70 @@ def save_speaker_volume(vol_0_1):
         vf.write_text(f'{max(0.0, min(1.0, float(vol_0_1))):.2f}\n', encoding='utf-8')
     except (OSError, ValueError):
         pass
+
+
+def sync_dock_audio(docked, dsp_mode='cinema'):
+    """Automatically switch PipeWire/ALSA between DisplayPort/HDMI TV audio (when docked) and handheld
+    Thor Speaker Audio-DSP (when undocked), preserving independent volume levels and respecting headphones."""
+    if os.environ.get('QT_QPA_PLATFORM') == 'offscreen' or not shutil.which('wpctl'):
+        return {'ok': True, 'docked': bool(docked), 'switched': False}
+    env = {**os.environ, 'XDG_RUNTIME_DIR': os.environ.get('XDG_RUNTIME_DIR') or f'/run/user/{os.getuid()}'}
+    if headphones_active():
+        return {'ok': True, 'docked': bool(docked), 'switched': False, 'reason': 'headphones'}
+    card_name = None
+    if shutil.which('pactl'):
+        try:
+            cards = subprocess.run(['pactl', 'list', 'short', 'cards'], capture_output=True, text=True, timeout=3, env=env).stdout
+            for ln in (cards or '').splitlines():
+                parts = ln.split('\t')
+                if len(parts) >= 2 and parts[1].startswith('alsa_card.'):
+                    card_name = parts[1].strip()
+                    break
+        except (OSError, subprocess.SubprocessError):
+            pass
+    if docked:
+        if card_name and shutil.which('pactl'):
+            subprocess.run(['pactl', 'set-card-profile', card_name, 'HiFi (DisplayPort, Mic, Speaker)'],
+                           capture_output=True, timeout=3, env=env)
+        dp_id = None
+        for _ in range(12):
+            try:
+                st = subprocess.run(['wpctl', 'status'], capture_output=True, text=True, timeout=2, env=env).stdout
+                dp_id = _parse_sink_ids(st).get('dp')
+                if dp_id:
+                    break
+            except (OSError, subprocess.SubprocessError):
+                pass
+            time.sleep(0.08)
+        if dp_id:
+            try:
+                dv = max(0.0, min(1.0, float(_dock_vol_file().read_text().strip())))
+            except (OSError, ValueError):
+                dv = 0.30
+            subprocess.run(['wpctl', 'set-mute', str(dp_id), '0'], capture_output=True, timeout=2, env=env)
+            subprocess.run(['wpctl', 'set-volume', str(dp_id), f'{dv:.2f}'], capture_output=True, timeout=2, env=env)
+            subprocess.run(['wpctl', 'set-default', str(dp_id)], capture_output=True, timeout=2, env=env)
+            return {'ok': True, 'docked': True, 'switched': True, 'sink': dp_id}
+        return {'ok': True, 'docked': True, 'switched': False}
+    else:
+        try:
+            st0 = subprocess.run(['wpctl', 'status'], capture_output=True, text=True, timeout=2, env=env).stdout
+            dp0 = _parse_sink_ids(st0).get('dp')
+            if dp0:
+                vout = subprocess.run(['wpctl', 'get-volume', str(dp0)], capture_output=True, text=True, timeout=2, env=env).stdout
+                vm = re.search(r'([0-9]+(?:\.[0-9]+)?)', vout or '')
+                if vm:
+                    vf = _dock_vol_file()
+                    vf.parent.mkdir(parents=True, exist_ok=True)
+                    vf.write_text(f'{max(0.0, min(1.0, float(vm[1]))):.2f}\n', encoding='utf-8')
+        except (OSError, subprocess.SubprocessError, ValueError):
+            pass
+        if card_name and shutil.which('pactl'):
+            subprocess.run(['pactl', 'set-card-profile', card_name, 'HiFi (Headphones, Mic, Speaker)'],
+                           capture_output=True, timeout=3, env=env)
+            time.sleep(0.12)
+        res = apply_speaker_dsp(dsp_mode)
+        return {'ok': True, 'docked': False, 'switched': True, 'dsp': res}
 
 
 def apply_speaker_dsp(mode='cinema'):

@@ -66,7 +66,7 @@ APPIMAGE_FEEDS = (
         'id': 'armsx2',
         'name': 'ARMSX2 (PS2)',
         'api': 'https://api.github.com/repos/ARMSX2/ARMSX2/releases?per_page=10',
-        'asset': r'Linux-arm64-4K-pages\.AppImage$',
+        'asset': r'Linux-arm64(?:-4K-pages)?\.AppImage$',
         'file': 'ARMSX2.AppImage',
         'systems': ('ps2',),
     },

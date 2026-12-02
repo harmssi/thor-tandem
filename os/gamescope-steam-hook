@@ -10,5 +10,7 @@ if [ -e "$HOME/.config/tandem/own-session" ]; then
         CLIENTCMD="$HOME/.local/share/tandem/tandem-launch"
         GAMESCOPE_BIN="$HOME/.local/share/tandem/gamescope-own"
         unset STEAMCMD
+        # Avoid pointless mangoapp X_ConfigureWindow (0x0) abort/coredump & hwmon polling when running without --steam
+        mangoapp() { exec sleep infinity; }
     fi
 fi

@@ -2432,9 +2432,19 @@ def apply_render_res(height=0):
 
 
 def apply_oled_vibrance(mode='vibrant'):
-    """Hardware KMS color gamut wideness on both OLED panels (Steam Deck OLED vibrant gamut pipeline, zero GPU cost)."""
+    """Hardware KMS color gamut wideness on internal OLED panels (skipped on :0 while an external sRGB/DP monitor is connected
+    to avoid oversaturation and SM8550 LM_4/5 DSPP exhaustion)."""
     val = OLED_VIBRANCE.get(mode, 85)
-    _xprop_set('GAMESCOPE_COLOR_SDR_GAMUT_WIDENESS', val, displays=_x11_displays())
+    dpys = _x11_displays()
+    if telemetry.dock_state().get('connected') and dpys:
+        _xprop_set('GAMESCOPE_COLOR_SDR_GAMUT_WIDENESS', None, displays=[dpys[0]])
+        _xprop_set('GAMESCOPE_COLOR_MANAGEMENT_DISABLE', 1, displays=[dpys[0]])
+        if len(dpys) > 1:
+            _xprop_set('GAMESCOPE_COLOR_SDR_GAMUT_WIDENESS', val, displays=dpys[1:])
+    else:
+        if dpys:
+            _xprop_set('GAMESCOPE_COLOR_MANAGEMENT_DISABLE', None, displays=[dpys[0]])
+        _xprop_set('GAMESCOPE_COLOR_SDR_GAMUT_WIDENESS', val, displays=dpys)
 
 
 def base_panel_hz(cfg=None, on_bat=None):
@@ -2691,14 +2701,31 @@ def apply_night_mode(mode):
                         lines.append(f'{(r / (n - 1)) * gains[0]:.5f} {(g / (n - 1)) * gains[1]:.5f} {(b / (n - 1)) * gains[2]:.5f}')
             cube.write_text('\n'.join(lines) + '\n')
         cube_arg = str(cube)
-    _xprop_set('GAMESCOPE_COLOR_LOOK_G22', cube_arg if cube_arg else None, fmt='8u', displays=_x11_displays())
+    dpys = _x11_displays()
+    docked_now = bool(telemetry.dock_state().get('connected'))
+    if docked_now and dpys:
+        _xprop_set('GAMESCOPE_COLOR_LOOK_G22', None, fmt='8u', displays=[dpys[0]])
+        if len(dpys) > 1:
+            _xprop_set('GAMESCOPE_COLOR_LOOK_G22', cube_arg if cube_arg else None, fmt='8u', displays=dpys[1:])
+    else:
+        _xprop_set('GAMESCOPE_COLOR_LOOK_G22', cube_arg if cube_arg else None, fmt='8u', displays=dpys)
     if shutil.which('gamescopectl'):
         rt = Path(os.environ.get('XDG_RUNTIME_DIR') or f'/run/user/{os.getuid()}')
         for sock in sorted(rt.glob('gamescope-[0-9]*')):
             if not re.fullmatch(r'gamescope-\d+', sock.name): continue
+            if docked_now and sock.name == 'gamescope-0': continue
             env = {**os.environ, 'XDG_RUNTIME_DIR': str(rt), 'WAYLAND_DISPLAY': sock.name, 'GAMESCOPE_WAYLAND_DISPLAY': sock.name}
             try: subprocess.run(['gamescopectl', 'set_look', cube_arg], env=env, capture_output=True, timeout=4)
             except (OSError, subprocess.SubprocessError): pass
+
+
+def sync_external_display_state(docked, cfg=None):
+    """Apply SM8550 DSPP-safe color pipeline, KDE Desktop output safeguard, and DisplayPort/HDMI TV audio routing."""
+    c = cfg if cfg is not None else load_config()
+    telemetry.ensure_kwin_external_dspp_safe()
+    apply_oled_vibrance(c.get('oled_vibrance', 'vibrant'))
+    apply_night_mode(c.get('night_mode', 'off'))
+    telemetry.sync_dock_audio(bool(docked), dsp_mode=c.get('speaker_dsp', 'cinema'))
 
 
 def trigger_saves_backup(tandem, quiet=False):
@@ -5349,12 +5376,16 @@ def main():
             thor.ensure_silent_profiles(STATE)
             sync_wifi_powersave(tandem)
             sync_gyro_power(bool(tandem.run))
+            telemetry.ensure_kwin_external_dspp_safe()
+            if telemetry.dock_state().get('connected'):
+                sync_external_display_state(True)
         threading.Thread(target=_init_silent_endurance, daemon=True).start()
     if DOZE and not args.dry_run: doze(False, tandem)  # restarted during a doze: bring the panels back right away
     server = QuietHTTPServer(('127.0.0.1', args.port), handler(tandem))
     threading.Thread(target=watch_buttons, args=(tandem,), daemon=True).start()
     def watch_dock():
         prev, dimmed, charge_notified, low_batt_froze, rgb_low_cut, prev_on_bat, last_bifrost, tick = False, {}, False, False, False, None, '', 0
+        no_dp_ticks, no_dp_warned = 0, False
         while True:
             time.sleep(4)
             tick += 1
@@ -5383,11 +5414,23 @@ def main():
                     last_bifrost = ''
             st = telemetry.dock_state()
             now_dock = bool(st.get('connected'))
+            if st.get('usb_c_no_dp') and not now_dock:
+                no_dp_ticks += 1
+                if no_dp_ticks >= 2 and not no_dp_warned:
+                    no_dp_warned = True
+                    tandem.publish('toast', {'text': '⚠️ USB-C erkannt, aber kein Monitor-Signal (DP-1). Tipp: Nach Standby einmal neu starten oder am Monitor 1080p / USB 2.0 wählen.'})
+            else:
+                no_dp_ticks = 0
+                if not st.get('usb_c_no_dp'):
+                    no_dp_warned = False
             if now_dock != prev:
                 prev = now_dock
+                cfg_dock = load_config()
+                if not args.dry_run:
+                    threading.Thread(target=sync_external_display_state, args=(now_dock, cfg_dock), daemon=True).start()
                 tandem.publish('dock', {'dock': st})
-                tandem.publish('toast', {'text': 'TV / Monitor verbunden (Dock-Modus).' if now_dock else 'TV / Monitor getrennt.'})
-                if not args.dry_run and load_config().get('dock_dim', True):
+                tandem.publish('toast', {'text': 'TV / Monitor verbunden (Bild & Ton aktiv).' if now_dock else 'TV / Monitor getrennt.'})
+                if not args.dry_run and cfg_dock.get('dock_dim', True):
                     if now_dock:
                         for k, nm in BACKLIGHTS.items():
                             try:

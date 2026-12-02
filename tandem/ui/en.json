@@ -1803,7 +1803,9 @@
     "DUALSENSE TOUCHPAD · WISCHEN & TIPPEN": "DUALSENSE TOUCHPAD · SWIPE & TAP",
     "● CHIAKI-NG · PS5 REMOTE PLAY": "● CHIAKI-NG · PS5 REMOTE PLAY",
     "Streamt deine PS5 oder PS4 in 1080p 60 Hz HEVC samt DualSense-Touchpad & PS-Taste unten.": "Streams your PS5 or PS4 in 1080p 60 Hz HEVC with DualSense touchpad & PS button below.",
-    "PlayStation 5 & 4 Remote Play": "PlayStation 5 & 4 Remote Play"
+    "PlayStation 5 & 4 Remote Play": "PlayStation 5 & 4 Remote Play",
+    "TV / Monitor verbunden (Bild & Ton aktiv).": "TV / monitor connected (video & audio active).",
+    "⚠️ USB-C erkannt, aber kein Monitor-Signal (DP-1). Tipp: Nach Standby einmal neu starten oder am Monitor 1080p / USB 2.0 wählen.": "⚠️ USB-C detected, but no display signal (DP-1). Tip: Reboot once after sleep or select 1080p / USB 2.0 on the monitor."
   },
   "rules": [
     [

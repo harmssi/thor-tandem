@@ -1886,6 +1886,74 @@ class PokeDaisyIntegrationTests(unittest.TestCase):
         # Cloud-save candidate keys for PokeDaisy include pokedaisy-saves
         self.assertIn('pokedaisy-saves', saves.keys_for_game({'s': 'gba', 't': 'Feuerrote'}, 'PokeDaisy'))
 
+    def test_external_display_dspp_audio_and_armsx2_feed(self):
+        import re, telemetry, thor_updater
+
+        # 1) KWin SM8550 DSPP safeguard: external DP/HDMI outputs get PreferAccuracy, internal DSI untouched
+        kw_path = TMP / 'kwinoutputconfig.json'
+        kw_doc = [
+            {
+                'name': 'outputs',
+                'data': [
+                    {'connectorName': 'DSI-1', 'colorPowerTradeoff': 'PreferEfficiency'},
+                    {'connectorName': 'DSI-2', 'colorPowerTradeoff': 'PreferEfficiency'},
+                    {'connectorName': 'DP-1', 'colorPowerTradeoff': 'PreferEfficiency'},
+                ],
+            }
+        ]
+        kw_path.write_text(json.dumps(kw_doc))
+        r_kw = telemetry.ensure_kwin_external_dspp_safe(kw_path)
+        self.assertTrue(r_kw.get('ok') and r_kw.get('changed'))
+        saved_kw = json.loads(kw_path.read_text())[0]['data']
+        self.assertEqual(saved_kw[0]['colorPowerTradeoff'], 'PreferEfficiency')
+        self.assertEqual(saved_kw[1]['colorPowerTradeoff'], 'PreferEfficiency')
+        self.assertEqual(saved_kw[2]['colorPowerTradeoff'], 'PreferAccuracy')
+        # Second pass is idempotent
+        self.assertFalse(telemetry.ensure_kwin_external_dspp_safe(kw_path).get('changed'))
+
+        # 2) PipeWire sink parser recognizes DisplayPort / HDMI sinks alongside speaker & DSP
+        sample_wp = """Audio
+ ├─ Sinks:
+ │      69. Built-in Audio Speaker playback     [vol: 1.00]
+ │      71. Built-in Audio DisplayPort playback [vol: 0.30]
+ │
+ ├─ Filters:
+ │    - filter-chain-3712-8
+ │      76. toravo_speaker_dsp.output                                    [Stream/Output/Audio]
+ │  *   78. toravo_speaker_dsp                                           [Audio/Sink]
+Video
+"""
+        sids = telemetry._parse_sink_ids(sample_wp)
+        self.assertEqual((sids.get('speaker'), sids.get('dp'), sids.get('dsp')), (69, 71, 78))
+
+        # 3) Gamescope SM8550 DSPP color-pipeline guard on :0 when external display is connected
+        calls = []
+        old_xp, old_dpys, old_ds = tandem._xprop_set, tandem._x11_displays, telemetry.dock_state
+        tandem._xprop_set = lambda atom, val, fmt='32c', displays=None: calls.append((atom, val, list(displays or [])))
+        tandem._x11_displays = lambda: [':0', ':1']
+        try:
+            telemetry.dock_state = lambda *a, **kw: {'connected': True, 'outputs': ['DP-1']}
+            tandem.apply_oled_vibrance('vibrant')
+            self.assertIn(('GAMESCOPE_COLOR_SDR_GAMUT_WIDENESS', None, [':0']), calls)
+            self.assertIn(('GAMESCOPE_COLOR_MANAGEMENT_DISABLE', 1, [':0']), calls)
+            self.assertIn(('GAMESCOPE_COLOR_SDR_GAMUT_WIDENESS', 85, [':1']), calls)
+
+            calls.clear()
+            telemetry.dock_state = lambda *a, **kw: {'connected': False, 'outputs': []}
+            tandem.apply_oled_vibrance('vibrant')
+            self.assertIn(('GAMESCOPE_COLOR_MANAGEMENT_DISABLE', None, [':0']), calls)
+            self.assertIn(('GAMESCOPE_COLOR_SDR_GAMUT_WIDENESS', 85, [':0', ':1']), calls)
+        finally:
+            tandem._xprop_set, tandem._x11_displays, telemetry.dock_state = old_xp, old_dpys, old_ds
+
+        # 4) ARMSX2 feed regex matches both new 3.x / nightly Linux-arm64.AppImage and legacy 4K-pages naming
+        armsx2_feed = next(f for f in thor_updater.APPIMAGE_FEEDS if f['id'] == 'armsx2')
+        rx = re.compile(armsx2_feed['asset'], re.I)
+        self.assertTrue(rx.search('ARMSX2-3.0.1-Linux-arm64.AppImage'))
+        self.assertTrue(rx.search('ARMSX2-nightly-20261202-b97f4f1e49-Linux-arm64.AppImage'))
+        self.assertTrue(rx.search('ARMSX2-nightly-20261122-Linux-arm64-4K-pages.AppImage'))
+        self.assertFalse(rx.search('ARMSX2-nightly-20261202-Android-arm64.apk'))
+
 
 if __name__ == '__main__':
     unittest.main()
