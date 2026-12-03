@@ -26,7 +26,20 @@ The interface speaks English or German (Settings › Look › Language; the inst
 
 ![Dual-Screen PC & Retro Library on AYN Thor](docs/screenshots/steam-library-dual.png)
 
-## New in 1.9.0 — Dual-Screen PokeDaisy Engine, BananaNative 12 GB Perf & Turnip v1.0.0
+## New in 2.0.0 — 7 Dual-Screen Companion Upgrades, Desk Dock Cockpit & Tandem OS 2.0 (`7.2.6` DP / `s2idle` Kernel)
+
+- **7 New Dual-Screen & Companion Features (`thor_v2.py`, `ui/decks/hud_map_views.py`, `ui/dock_cockpit.py`, `tandem.py`):**
+  1. **Live HUD & Minimap Magnifier (`HUD Zoom`):** Mirrors 1–2 user-drawn regions of the top `1920×1080` screen onto the bottom `1240×1080` OLED at `2×–6×` zoom (presets + dual-split + optional 1:1 touch click-through to `:0`).
+  2. **Tactical Pin Maps & Backlog Stamps:** Pan/zoom custom map images or radar grids with 4 pin types (`Place`, `Goal`, `Boss`, `Item`) and `%` completion tracking, plus Backlog Status Stamps (`▶ Playing`, `📌 Backlog`, `🏆 Beaten`, `⏸ On Hold`) across tiles, showcase, `+` menu, and virtual collections.
+  3. **3DS-Style Activity Log & Backlog Roulette:** Session counter, average playtime, daily streak, 7-day & 12-month bar charts, and 3 instant Roulette modes (`25-Min Quick Session`, `Finish Started`, `Unplayed Gem`).
+  4. **Silent Micro Gameplay Previews:** Hovering on a tile for ~1.15 s plays silent `480×270` loops from local videos or login-free Steam Store trailers right inside the showcase (`0 %` CPU while scrolling).
+  5. **Native ARM64 Indie Bridge (`PortMaster`):** Scans Steam/Heroic/GOG/`ROMs/ports` game data (*Balatro, Celeste, Stardew Valley, DevilutionX, fheroes2, OpenMW*) and generates 1-tap native ARM64 launchers (`~3 W`, zero x86/Proton overhead).
+  6. **Desk Dock Cockpit:** Turns the bottom 3.92" AMOLED into a live desk control deck whenever `DP-1` is connected — clock, CPU/GPU/Temp/Battery gauges, 1-tap external resolution presets (`1080p@60/120`, `1440p@60`, `4K@60`), audio sink switcher (`Monitor/TV · Thor Speakers · Headphones/AirPods`), and `0 W Bottom Off`.
+  7. **Visual Save Time-Machine:** Deduplicated save-state timeline (up to 10 snapshots per game) with gameplay thumbnails and 1-tap time travel (auto-backing up current progress first).
+- **Toravo Tandem OS `2.0` (`os/Containerfile`, `os/30-toravo-suspend-guard`, `os/toravo-hw-ready.service`):**
+  - Custom-patched `7.2.6` kernel (`HBR3` DisplayPort `link-frequencies`, `PUSH_IDLE`, DP link IRQ mask & USB-C/DP `s2idle` PHY fixes), SM8550 4-DSPP external-monitor color guard (`-EXFULL` fix + automatic DisplayPort audio routing), clean `initramfs` ADSP/CDSP firmware ordering, `s2idle` USB-gadget/`pm_async` suspend guard, live `EVIOCGSW` Hall-sensor lid sync, atomic Era-BGM launch lock, and native pack validation + 4-thread parallel Vulkan PSO prewarm (`8.9 GB` free RAM, `~2.5 W` dual-OLED idle, `0 RPM` below `52 °C`).
+
+Earlier in 1.9.0 — Dual-Screen PokeDaisy Engine, BananaNative 12 GB Perf & Turnip v1.0.0:
 
 - **Native Dual-Screen PokeDaisy Engine & Bidirectional Save Bridge (`tandem.py`, `companion.py`, `saves.py`):**
   - Integrates **PokeDaisy (`v1.6.2.2-thor`)** as a first-class dual-screen engine for GB, GBC, GBA, and NDS Pokémon cartridges (auto-detected by ROM header, with 1-tap per-game override back to RetroArch/melonDS) plus a standalone **PokeDaisy** app entry (Library, Save Editor & Trade view):
