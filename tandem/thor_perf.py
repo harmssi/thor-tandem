@@ -578,15 +578,22 @@ def game_env(base_env=None, opt=None, system='', fex_mode='fast', turnip_driver=
             env.setdefault('DM_VK_PREPARE_SLOTS', '3')
             env.setdefault('DM_VK_PREWARM_MEM_MB', '512')
             env.setdefault('DM_VK_PREWARM_OVERLAP', '1')
+        else:
+            # PeanutsNative: 4-thread parallel prewarm + overlap eliminates 2-thread UE5 cold-cache startup stalls
+            env.setdefault('DM_VK_PREWARM', '4')
+            env.setdefault('DM_VK_PREWARM_OVERLAP', '1')
+            env.setdefault('DM_VK_PSO_ASYNC', '4')
         env.setdefault('DM_VK_PSO_SLOTS', '4')
         if (os.cpu_count() or 0) >= 8:
             # 4-tier non-overlapping Snapdragon 8 Gen 2 core isolation:
             # Core 7 (128, X3 Prime) = vk-replay; Core 6 (64, A715 Gold) = vk-enc;
-            # Cores 3-5 (56, A715/A710 Gold) = guest threads; Cores 0-2 (7, A510 Silver) = background PSO compilers
+            # Cores 3-5 (56, A715/A710 Gold) = guest threads; Cores 0-2 (7, A510 Silver) = background PSO compilers;
+            # Startup prewarm uses all 8 cores (255) before guest entry so cold caches compile at max speed.
             env.setdefault('DM_VK_AFF_ALL', '56')
             env.setdefault('DM_VK_AFF_ENC', '64')
             env.setdefault('DM_VK_AFF_REPLAY', '128')
             env.setdefault('DM_VK_AFF_BG', '7')
+            env.setdefault('DM_VK_AFF_PREWARM', '255')
 
     # 8. Big-Core topology hint for Wine/Proton when pinned to cores 3-7
     if opt.get('cores', 'big') == 'big' and (os.cpu_count() or 0) >= 8:

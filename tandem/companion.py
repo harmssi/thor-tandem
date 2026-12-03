@@ -1247,6 +1247,34 @@ def _parse_game_tsv(tsv_path):
     return meta
 
 
+def validate_native_pack(pack_dir, game_file=None):
+    """Verify pack.tsv modules exist and match the paired .nup/.nsp (catches v1.0.0 base pack vs update NSP SIGSEGVs)."""
+    pdir = Path(pack_dir)
+    ptsv = pdir / 'pack.tsv'
+    if not ptsv.is_file():
+        return {'ok': False, 'reason': 'missing_pack_tsv'}
+    meta = _parse_game_tsv(ptsv)
+    mods = (meta.get('modules') or '').split()
+    if not mods:
+        return {'ok': False, 'reason': 'empty_modules'}
+    for mod in mods:
+        if not (pdir / f'{mod}.patched.bin').is_file() or not (pdir / f'{mod}.android.key').is_file():
+            return {'ok': False, 'reason': f'missing_module:{mod}'}
+    romfs = meta.get('romfs') or ''
+    if game_file:
+        gname = Path(game_file).name
+        if ':' not in romfs:
+            # Unpacked base/romfs folder pack paired with a versioned/updated .nsp/.nup container (e.g. 1.8.0 or [v65536])
+            ver_m = re.search(r'(?:\[v([1-9]\d*)\]|\b[1-9]\.\d+\.\d+\b)', gname, re.I)
+            if ver_m:
+                return {'ok': False, 'reason': f'unpacked_base_vs_update:{gname}'}
+        else:
+            pack_container = romfs.split(':', 1)[0]
+            if pack_container != gname:
+                return {'ok': False, 'reason': f'container_mismatch:{pack_container}!={gname}'}
+    return {'ok': True, 'reason': ''}
+
+
 def discover_native_packs(roots=(), home=None):
     """Discover prepared BananaNative & Peanuts Native packs under ~/Games and <SD>/Games without needing Steam shortcuts."""
     h = Path(home) if home else HOME
@@ -1287,6 +1315,7 @@ def discover_native_packs(roots=(), home=None):
                 exe = runner if runner.is_file() and os.access(runner, os.X_OK) else (app_bn if app_bn.is_file() else None)
                 if not exe:
                     continue
+                vcheck = validate_native_pack(pack_dir, game_file)
                 out.append({
                     'tid': tid,
                     'title': title,
@@ -1297,6 +1326,8 @@ def discover_native_packs(roots=(), home=None):
                     'direct': [str(exe), str(pack_dir), *([game_file] if game_file else [])],
                     'cover': icon,
                     'box': box,
+                    'pack_valid': vcheck['ok'],
+                    **({'pack_issue': vcheck['reason']} if not vcheck['ok'] else {}),
                 })
     return out
 

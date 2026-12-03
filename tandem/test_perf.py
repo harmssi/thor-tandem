@@ -118,6 +118,9 @@ class PerfEngineTest(unittest.TestCase):
         env_p = thor_perf.game_env({}, {}, 'switch', engine_label='PeanutsNative', meminfo=mem12)
         self.assertEqual(env_p['DM_MEM_FILEBACK'], '0')
         self.assertEqual(env_p['DISABLE_LSFGVK'], '1')
+        self.assertEqual(env_p['DM_VK_PREWARM'], '4')
+        self.assertEqual(env_p['DM_VK_PREWARM_OVERLAP'], '1')
+        self.assertEqual(env_p['DM_VK_PSO_ASYNC'], '4')
         env_b12 = thor_perf.game_env({}, bn_opt, 'steam', engine_label='BananaNative', meminfo=mem12)
         self.assertNotIn('DM_MEM_FILEBACK', env_b12)
         self.assertEqual(env_b12['DISABLE_LSFGVK'], '1')
@@ -187,6 +190,30 @@ class PerfEngineTest(unittest.TestCase):
         wp_conf = thor_perf.ensure_audio_powersave(ahome)
         self.assertTrue(wp_conf.endswith('52-tandem-power-save.conf'))
         self.assertIn('session.suspend-timeout-seconds = 3', Path(wp_conf).read_text())
+
+    def test_validate_native_pack_catches_base_vs_update_and_missing_modules(self):
+        import companion
+        pdir = self.root / 'mkw-pack'
+        pdir.mkdir(parents=True)
+        for mod in ('main', 'subsdk0', 'sdk'):
+            (pdir / f'{mod}.patched.bin').write_bytes(b'\x00')
+            (pdir / f'{mod}.android.key').write_text('ok\n')
+        (pdir / 'pack.tsv').write_text(
+            'format\t1\ntitle_id\t0400C3F00006E000\nmodules\tmain subsdk0 sdk\nromfs\tbase/romfs\n'
+        )
+        # Unpacked base/romfs folder pack paired with v1.8.0 NSP must be flagged
+        bad = companion.validate_native_pack(pdir, '/Games/Mario kart world 1.8.0[0400C3F00006E000].nsp')
+        self.assertFalse(bad['ok'])
+        self.assertIn('unpacked_base_vs_update', bad['reason'])
+        # Proper v1.8.0 NSP pack with all 4 modules passes
+        (pdir / 'subsdk1.patched.bin').write_bytes(b'\x00')
+        (pdir / 'subsdk1.android.key').write_text('ok\n')
+        (pdir / 'pack.tsv').write_text(
+            'format\t1\ntitle_id\t0400C3F00006E000\nmodules\tmain subsdk0 subsdk1 sdk\n'
+            'romfs\tMario kart world 1.8.0[0400C3F00006E000].nsp:base/romfs\n'
+        )
+        good = companion.validate_native_pack(pdir, '/Games/Mario kart world 1.8.0[0400C3F00006E000].nsp')
+        self.assertTrue(good['ok'])
 
 
 if __name__ == '__main__':
