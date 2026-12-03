@@ -361,7 +361,8 @@ def _kill_stray_bgm_pids():
             if comm not in ('mpv', 'ffplay', 'bwrap'):
                 continue
             cmd = Path(f'/proc/{pid}/cmdline').read_bytes()
-            if b'tandem-bgm' in cmd or (comm == 'ffplay' and b'TANDEM_BGM_PROC=1' in Path(f'/proc/{pid}/environ').read_bytes()):
+            if (b'tandem-bgm' in cmd or b'/ui/bgm/era-' in cmd
+                    or (comm == 'ffplay' and b'TANDEM_BGM_PROC=1' in Path(f'/proc/{pid}/environ').read_bytes())):
                 targets.append(pid)
         except OSError:
             continue
@@ -448,6 +449,88 @@ def _spawn_ffplay_locked(path, vol, loop):
                             start_new_session=True, env=env)
 
 
+def stop_era_bgm_if_running(dry=False):
+    """Watchdog guard: immediately stop Era menu music if any is alive while a game is launching, active, or paused."""
+    if dry or os.environ.get('QT_QPA_PLATFORM') == 'offscreen':
+        with _BGM_LOCK:
+            _BGM['suspended'] = True
+            if _BGM.get('era_auto'):
+                _BGM.update(proc=None, backend='', path='', track='', paused=False, loop=False, era_auto=False, era_path='')
+        return
+    with _BGM_LOCK:
+        _BGM['suspended'] = True
+        if _BGM.get('era_auto') or (_BGM['proc'] and _BGM['proc'].poll() is None and '/ui/bgm/era-' in str(_BGM.get('path', ''))):
+            _stop_bgm_locked()
+            return
+    # Also sweep any stray Era ffplay process outside _BGM['proc']
+    for entry in os.listdir('/proc') if os.path.isdir('/proc') else ():
+        if not entry.isdigit():
+            continue
+        try:
+            if Path(f'/proc/{entry}/comm').read_text(errors='ignore').strip() == 'ffplay':
+                if b'/ui/bgm/era-' in Path(f'/proc/{entry}/cmdline').read_bytes():
+                    with _BGM_LOCK:
+                        _stop_bgm_locked()
+                    break
+        except OSError:
+            continue
+
+
+def _bgm_play_locked(path, vol=None, loop=False, era_auto=False):
+    if (era_auto and _BGM.get('suspended')) or not _bgm_hw_ok():
+        return bgm_status()
+    if not os.path.isfile(path) and not str(path).startswith(('http://', 'https://')):
+        return {'error': 'Datei nicht gefunden.'}
+    if vol is not None:
+        _BGM['vol'] = max(0, min(100, int(vol)))
+    # Prefer native mpv (IPC), else native ffplay (zero Flatpak bwrap orphaning!), else Flatpak mpv
+    if shutil.which('mpv'):
+        if _BGM.get('backend') != 'mpv' or not (_BGM['proc'] and _BGM['proc'].poll() is None):
+            _stop_bgm_locked()
+            cmd = ['mpv', '--no-video', '--idle=yes', '--really-quiet', '--gapless-audio=yes',
+                   f'--loop-file={"inf" if loop else "no"}', f'--volume={_BGM["vol"]}',
+                   '--audio-client-name=tandem-bgm', f'--input-ipc-server={BGM_SOCKET}']
+            try:
+                _BGM['proc'] = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                                stderr=subprocess.DEVNULL, start_new_session=True)
+                _BGM['backend'] = 'mpv'
+            except OSError as e:
+                return {'error': f'Musik-Player nicht verfügbar ({e}).'}
+            for _ in range(25):
+                if BGM_SOCKET.exists(): break
+                time.sleep(0.05)
+        _bgm_ipc('set_property', 'loop-file', 'inf' if loop else 'no')
+        _bgm_ipc('set_property', 'volume', _BGM['vol'])
+        _bgm_ipc('loadfile', str(path), 'replace')
+        _bgm_ipc('set_property', 'pause', False)
+    elif shutil.which('ffplay'):
+        _stop_bgm_locked()
+        try:
+            _BGM['proc'] = _spawn_ffplay_locked(path, _BGM['vol'], loop)
+            _BGM['backend'] = 'ffplay'
+        except OSError as e:
+            return {'error': f'Musik-Player nicht verfügbar ({e}).'}
+    else:
+        _stop_bgm_locked()
+        cmd = ['flatpak', 'run', '--filesystem=xdg-run', 'io.mpv.Mpv',
+               '--no-video', '--really-quiet', '--gapless-audio=yes',
+               f'--loop-file={"inf" if loop else "no"}', f'--volume={_BGM["vol"]}',
+               '--audio-client-name=tandem-bgm', f'--input-ipc-server={BGM_SOCKET}', str(path)]
+        try:
+            _BGM['proc'] = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                            stderr=subprocess.DEVNULL, start_new_session=True)
+            _BGM['backend'] = 'mpv'
+        except OSError as e:
+            return {'error': f'Musik-Player nicht verfügbar ({e}).'}
+    _BGM['path'] = str(path)
+    _BGM['paused'] = False
+    _BGM['loop'] = bool(loop)
+    _BGM['era_auto'] = bool(era_auto)
+    _BGM['era_path'] = str(path) if era_auto else ''
+    _BGM['track'] = Path(path).stem.replace('_', ' ') if not str(path).startswith('http') else str(path)
+    return bgm_status()
+
+
 def bgm_control(action, path='', vol=None, loop=False, era_auto=False):
     """action: 'play' | 'toggle' | 'next' | 'prev' | 'stop' | 'vol'."""
     import signal as _sig
@@ -484,57 +567,7 @@ def bgm_control(action, path='', vol=None, loop=False, era_auto=False):
             else:
                 return {**bgm_status(), 'error': 'Keine Musikdateien in ~/Music oder auf der Karte (Music/) gefunden.'}
         if action == 'play' and path:
-            if (era_auto and _BGM.get('suspended')) or not _bgm_hw_ok():
-                return bgm_status()
-            if not os.path.isfile(path) and not path.startswith(('http://', 'https://')):
-                return {'error': 'Datei nicht gefunden.'}
-            if vol is not None:
-                _BGM['vol'] = max(0, min(100, int(vol)))
-            # Prefer native mpv (IPC), else native ffplay (zero Flatpak bwrap orphaning!), else Flatpak mpv
-            if shutil.which('mpv'):
-                if _BGM.get('backend') != 'mpv' or not (_BGM['proc'] and _BGM['proc'].poll() is None):
-                    _stop_bgm_locked()
-                    cmd = ['mpv', '--no-video', '--idle=yes', '--really-quiet', '--gapless-audio=yes',
-                           f'--loop-file={"inf" if loop else "no"}', f'--volume={_BGM["vol"]}',
-                           '--audio-client-name=tandem-bgm', f'--input-ipc-server={BGM_SOCKET}']
-                    try:
-                        _BGM['proc'] = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                                        stderr=subprocess.DEVNULL, start_new_session=True)
-                        _BGM['backend'] = 'mpv'
-                    except OSError as e:
-                        return {'error': f'Musik-Player nicht verfügbar ({e}).'}
-                    for _ in range(25):
-                        if BGM_SOCKET.exists(): break
-                        time.sleep(0.05)
-                _bgm_ipc('set_property', 'loop-file', 'inf' if loop else 'no')
-                _bgm_ipc('set_property', 'volume', _BGM['vol'])
-                _bgm_ipc('loadfile', path, 'replace')
-                _bgm_ipc('set_property', 'pause', False)
-            elif shutil.which('ffplay'):
-                _stop_bgm_locked()
-                try:
-                    _BGM['proc'] = _spawn_ffplay_locked(path, _BGM['vol'], loop)
-                    _BGM['backend'] = 'ffplay'
-                except OSError as e:
-                    return {'error': f'Musik-Player nicht verfügbar ({e}).'}
-            else:
-                _stop_bgm_locked()
-                cmd = ['flatpak', 'run', '--filesystem=xdg-run', 'io.mpv.Mpv',
-                       '--no-video', '--really-quiet', '--gapless-audio=yes',
-                       f'--loop-file={"inf" if loop else "no"}', f'--volume={_BGM["vol"]}',
-                       '--audio-client-name=tandem-bgm', f'--input-ipc-server={BGM_SOCKET}', str(path)]
-                try:
-                    _BGM['proc'] = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                                    stderr=subprocess.DEVNULL, start_new_session=True)
-                    _BGM['backend'] = 'mpv'
-                except OSError as e:
-                    return {'error': f'Musik-Player nicht verfügbar ({e}).'}
-            _BGM['path'] = str(path)
-            _BGM['paused'] = False
-            _BGM['loop'] = bool(loop)
-            _BGM['era_auto'] = bool(era_auto)
-            _BGM['era_path'] = str(path) if era_auto else ''
-            _BGM['track'] = Path(path).stem.replace('_', ' ') if not path.startswith('http') else path
+            return _bgm_play_locked(path, vol=vol, loop=loop, era_auto=era_auto)
         return bgm_status()
 
 
@@ -554,13 +587,12 @@ def sync_era_bgm(era='modern', bgm_file='', enabled=True, vol=32, suspend_for_ga
         with _BGM_LOCK:
             _BGM['suspended'] = bool(suspend_for_game)
         return {'ok': True, 'dry': True}
-    if not enabled or suspend_for_game:
-        with _BGM_LOCK:
+    with _BGM_LOCK:
+        if not enabled or suspend_for_game:
             _BGM['suspended'] = bool(suspend_for_game)
             if suspend_for_game or _BGM.get('era_auto') or (_BGM['proc'] and _BGM['proc'].poll() is None and not _BGM.get('track')):
                 _stop_bgm_locked()
-        return {'ok': True, 'playing': False}
-    with _BGM_LOCK:
+            return {'ok': True, 'playing': False}
         _BGM['suspended'] = False
         p = _BGM['proc']
         alive = bool(p and p.poll() is None)
@@ -578,8 +610,8 @@ def sync_era_bgm(era='modern', bgm_file='', enabled=True, vol=32, suspend_for_ga
                 if _BGM.get('backend') == 'mpv':
                     _bgm_ipc('set_property', 'volume', v_clamped)
             return {'ok': True, 'playing': True, 'track': _BGM['track']}
-    bgm_control('play', path=t_str, vol=v_clamped, loop=True, era_auto=True)
-    return {'ok': True, 'playing': bgm_playing(), 'track': _BGM['track']}
+        _bgm_play_locked(t_str, vol=v_clamped, loop=True, era_auto=True)
+        return {'ok': True, 'playing': bgm_playing(), 'track': _BGM['track']}
 
 
 def snapshot(sample=True):

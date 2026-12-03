@@ -1273,6 +1273,24 @@ class CompanionAndLibraryUpgradesTest(unittest.TestCase):
         self.assertEqual(telemetry._BGM['track'], '')
         telemetry.sync_era_bgm('8bit', enabled=True, suspend_for_game=False, dry=True)
         self.assertFalse(telemetry._BGM['suspended'])
+        # Regression (03.12.2026): async sync_era_bgm_for threads (from doze wake / prior game finish / pause)
+        # must NEVER re-enable Era BGM while a game is _launching, running, or paused!
+        t_bgm = make()
+        t_bgm.dry = True
+        t_bgm._launching = True
+        tandem.sync_era_bgm_for(t_bgm)
+        self.assertTrue(telemetry._BGM['suspended'])
+        t_bgm._launching = False
+        gid_psx = next(g['id'] for g in t_bgm.library.games.values() if g['s'] == 'psx')
+        self.assertTrue(t_bgm.launch(gid_psx).get('tracked'))
+        tandem.sync_era_bgm_for(t_bgm)
+        self.assertTrue(telemetry._BGM['suspended'])
+        t_bgm.run['paused'] = True  # Home/pause must also keep Era BGM off!
+        tandem.sync_era_bgm_for(t_bgm)
+        self.assertTrue(telemetry._BGM['suspended'])
+        t_bgm.quit()
+        tandem.sync_era_bgm_for(t_bgm)
+        self.assertFalse(telemetry._BGM['suspended'])
 
 
 class ThorStorageTests(unittest.TestCase):

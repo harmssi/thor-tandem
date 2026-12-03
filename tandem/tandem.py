@@ -1235,6 +1235,15 @@ class Tandem:
         return (label, cmd + [game['path']]) if label else (None, cmd)
 
     def launch(self, gid):
+        self._launching = True
+        try:
+            return self._launch_inner(gid)
+        finally:
+            self._launching = False
+
+    def _launch_inner(self, gid):
+        if not self.dry:
+            telemetry.stop_all_bgm(suspend=True, dry=self.dry)
         if DOZE and not self.dry:
             doze(False, self)
         with self.lock:
@@ -1415,7 +1424,9 @@ class Tandem:
                             **({'flatpak': fp_id} if fp_id else {}),
                             'port': game.get('media') or ({'deck': PORTS[game['port']][3], 'socket': str(DECK_SOCKET)} if game['s'] == 'port' else None)}
                 watch_appid = None if is_direct else game.get('appid')
-                if not self.dry: threading.Thread(target=self.watch, args=(self.proc, gid, watch_appid), daemon=True).start()
+                if not self.dry:
+                    telemetry.stop_all_bgm(suspend=True, dry=self.dry)
+                    threading.Thread(target=self.watch, args=(self.proc, gid, watch_appid), daemon=True).start()
                 if not self.dry and game['s'] not in ('app', 'term'):
                     self.moments.start(self, gid)
                     if load_config().get('replay_buffer', False):
@@ -1424,7 +1435,7 @@ class Tandem:
                 if not self.dry and game['s'] == 'wiiu' and load_config().get('wiiu_ffplay'):
                     threading.Thread(target=self.mirror_pad, args=(gid,), daemon=True).start()
             elif not self.dry:
-                telemetry.stop_all_bgm(suspend=False, dry=self.dry)
+                telemetry.stop_all_bgm(suspend=True, dry=self.dry)
         self.publish()
         return {'ok': True, 'cmd': cmd, 'tracked': tracked}
 
@@ -1619,12 +1630,14 @@ class Tandem:
             except (ProcessLookupError, PermissionError): pass
 
     def watch(self, proc, gid, appid=None):
+        telemetry.stop_era_bgm_if_running(dry=self.dry)
         if not appid:
-            for delay in (2.0, 4.0):
+            for delay in (1.5, 3.0, 4.0):
                 try:
                     proc.wait(timeout=delay)
                     break
                 except subprocess.TimeoutExpired:
+                    telemetry.stop_era_bgm_if_running(dry=self.dry)
                     if self.run and self.run.get('id') == gid and self.run.get('s') not in ('term', 'app', 'banananative') and self.run.get('emu') not in ('BananaNative', 'PeanutsNative'):
                         thor_perf.pin_game_tree(proc.pid, 'big')
             else:
@@ -1632,6 +1645,7 @@ class Tandem:
         else:  # 'steam steam://rungameid' returns at once; the game is what Steam starts for it, some time later
             there, gone, longest, deadline = 0, 0, 0, time.time() + 300
             while self.run and self.run['id'] == gid:
+                telemetry.stop_era_bgm_if_running(dry=self.dry)
                 if steam_pids(appid):
                     there, gone = there + 2, 0
                     longest = max(longest, there)
@@ -1807,7 +1821,7 @@ class Tandem:
             run['paused'], run['windows'], run['bottom_windows'] = True, windows, bottom_windows
             self.ui = {'tab': 0, 'sys': None, 'i': 0}  # the first page, where the paused game stands in front
         if not self.dry:
-            threading.Thread(target=sync_era_bgm_for, args=(self,), daemon=True).start()
+            telemetry.stop_era_bgm_if_running(dry=self.dry)
         self.publish()
         return {'ok': True}
 
@@ -3286,12 +3300,12 @@ def theme_meta(theme_id):
 
 
 def sync_era_bgm_for(tandem=None):
-    """Synchronize loopable Era background music with active theme, game launch/pause state, and DOZE standby."""
+    """Synchronize loopable Era background music with active theme, game launch/run state, and DOZE standby."""
     cfg = load_config()
     meta = theme_meta(cfg.get('theme') or 'toravo')
     enabled = bool(cfg.get('era_bgm', True))
     vol = int(cfg.get('era_bgm_vol', 30)) if isinstance(cfg.get('era_bgm_vol'), (int, float)) else 30
-    game_active = bool(tandem and tandem.run and not tandem.run.get('paused'))
+    game_active = bool(tandem and (tandem.run or getattr(tandem, '_launching', False)))
     in_doze = bool(DOZE and not DOZE.get('music'))
     return telemetry.sync_era_bgm(
         era=meta['era'], bgm_file=meta['bgm'], enabled=enabled, vol=vol,
