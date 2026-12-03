@@ -1,0 +1,25 @@
+#!/bin/bash
+# Ensures SM8550 ADSP/CDSP remoteprocs, synchronous suspend ordering, and wakeup sources are healthy after switch-root.
+set -uo pipefail
+
+[[ -w /sys/power/pm_async ]] && printf '0\n' >/sys/power/pm_async 2>/dev/null || true
+
+started_adsp=0
+for rp in /sys/class/remoteproc/remoteproc*; do
+    [[ -r "$rp/state" ]] || continue
+    read -r st <"$rp/state" || continue
+    if [[ "$st" == "offline" && -w "$rp/state" ]]; then
+        printf 'start\n' >"$rp/state" 2>/dev/null && started_adsp=1 || true
+    fi
+done
+
+if (( started_adsp )); then
+    sleep 1
+    systemctl restart armada-ssc.service 2>/dev/null || true
+fi
+
+for wk in /sys/devices/platform/gpio-keys-lid/power/wakeup \
+          /sys/devices/platform/soc@0/*.spmi/spmi-0/0-00/*:pon@*/*:pwrkey/power/wakeup; do
+    [[ -w "$wk" ]] && printf 'enabled\n' >"$wk" 2>/dev/null || true
+done
+exit 0

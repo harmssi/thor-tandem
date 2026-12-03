@@ -1,0 +1,13 @@
+[Unit]
+Description=Toravo SM8550 Suspend & Wake Guard
+Before=sleep.target
+StopWhenUnneeded=yes
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=-/usr/lib/systemd/system-sleep/30-toravo-suspend-guard pre suspend
+ExecStop=-/usr/lib/systemd/system-sleep/30-toravo-suspend-guard post suspend
+
+[Install]
+WantedBy=sleep.target

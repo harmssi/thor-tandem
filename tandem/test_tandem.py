@@ -530,6 +530,35 @@ class Doze(unittest.TestCase):
         pk.event(5, 0, 0, 51.0, False)
         self.assertEqual(pk.resumed(60.0), 'wake')
         self.assertIsNone(pk.event(1, 116, 1, 60.5, False))  # post-suspend bounce guard
+        # Live Hall lid_check recovers automatically if SW_LID=0 wake edge was consumed during s2idle
+        hw_closed = [True]
+        pk2 = tandem.PowerKey(lid_closed=True, lid_check=lambda: hw_closed[0])
+        self.assertIsNone(pk2.event(1, 116, 1, 70.0, True))  # truly closed -> ignored
+        hw_closed[0] = False  # lid physically opened, SW_LID=0 event missed
+        self.assertEqual(pk2.event(1, 116, 1, 71.0, True), 'wake')  # power press syncs Hall state & wakes!
+        self.assertFalse(pk2.lid_closed)
+        pk2.lid_closed = True
+        self.assertEqual(pk2.resumed(80.0), 'wake')
+        self.assertFalse(pk2.lid_closed)
+
+    def test_on_power_ignores_otg_source_and_discharging_battery(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d)
+            (p / 'battery').mkdir()
+            (p / 'battery/status').write_text('Discharging\n')
+            (p / 'ucsi-source-psy-pmic_glink.ucsi.01').mkdir()
+            (p / 'ucsi-source-psy-pmic_glink.ucsi.01/online').write_text('1\n')
+            self.assertFalse(tandem.on_power(p))
+            (p / 'battery/status').write_text('Charging\n')
+            self.assertFalse(tandem.on_power(p))  # source-psy alone is still OTG sourcing
+            (p / 'qcom-battmgr-usb').mkdir()
+            (p / 'qcom-battmgr-usb/online').write_text('1\n')
+            self.assertTrue(tandem.on_power(p))
+            (p / 'pad-bat').mkdir()
+            (p / 'pad-bat/scope').write_text('Device\n')
+            (p / 'pad-bat/online').write_text('1\n')
+            (p / 'qcom-battmgr-usb/online').write_text('0\n')
+            self.assertFalse(tandem.on_power(p))
 
     def test_standby_pauses_playtime_and_per_game_options(self):
         t = make()

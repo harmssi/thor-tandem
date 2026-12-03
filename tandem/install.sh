@@ -53,7 +53,7 @@ Terminal=false
 Categories=Game;
 EOF
 
-(cd "$DEST" && python3 test_tandem.py >/dev/null 2>&1) && echo "Selbsttest: ok" || echo "Selbsttest: FEHLER – bitte 'python3 $DEST/test_tandem.py' ausführen und die Ausgabe melden."
+(cd "$DEST" && QT_QPA_PLATFORM=offscreen python3 test_tandem.py >/dev/null 2>&1) && echo "Selbsttest: ok" || echo "Selbsttest: FEHLER – bitte 'QT_QPA_PLATFORM=offscreen python3 $DEST/test_tandem.py' ausführen und die Ausgabe melden."
 
 if command -v steamos-add-to-steam >/dev/null; then
     steamos-add-to-steam "$DESKTOP" && echo "Toravo Tandem ist in Steam eingetragen (Bibliothek > Steam-fremd)."

@@ -16,13 +16,17 @@ LABEL org.opencontainers.image.title="Toravo Tandem OS" \
 # Single RUN step with bind mount adds only 1 OSTree/OCI layer on top of chunkah's 128-layer base
 RUN --mount=type=bind,from=toravo-ctx,source=/,target=/ctx \
     set -euxo pipefail; \
-    mkdir -p /usr/share/toravo-tandem /usr/libexec /usr/lib/systemd/system \
+    mkdir -p /usr/share/toravo-tandem /usr/libexec /usr/lib/systemd/system /usr/lib/systemd/system-sleep \
              /usr/lib/sysctl.d /usr/lib/udev/rules.d /usr/lib/tmpfiles.d \
              /usr/lib/systemd/zram-generator.conf.d /etc/armada /etc/xdg/autostart /etc/systemd/user; \
     cp -a /ctx/tandem/. /usr/share/toravo-tandem/; \
     install -m 644 /ctx/os/gamescope-steam-hook /usr/share/toravo-tandem/gamescope-steam-hook; \
     install -m 755 /ctx/os/toravo-tandem-firstboot /usr/libexec/toravo-tandem-firstboot; \
     install -m 644 /ctx/os/toravo-tandem-firstboot.service /usr/lib/systemd/system/toravo-tandem-firstboot.service; \
+    install -m 755 /ctx/os/toravo-hw-ready /usr/libexec/toravo-hw-ready; \
+    install -m 644 /ctx/os/toravo-hw-ready.service /usr/lib/systemd/system/toravo-hw-ready.service; \
+    install -m 755 /ctx/os/30-toravo-suspend-guard /usr/lib/systemd/system-sleep/30-toravo-suspend-guard; \
+    install -m 644 /ctx/os/toravo-suspend-guard.service /usr/lib/systemd/system/toravo-suspend-guard.service; \
     install -m 644 /ctx/os/99-toravo-perf.conf /usr/lib/sysctl.d/99-toravo-perf.conf; \
     install -m 644 /ctx/os/99-toravo-hw.rules /usr/lib/udev/rules.d/99-toravo-hw.rules; \
     install -m 644 /ctx/os/99-toravo-tmpfiles.conf /usr/lib/tmpfiles.d/99-toravo-tmpfiles.conf; \
@@ -37,6 +41,7 @@ RUN --mount=type=bind,from=toravo-ctx,source=/,target=/ctx \
         depmod -a "$kver" -b /; \
         mkdir -p /var/roothome; \
         early_fw=( \
+            /usr/lib/firmware/qcom/a740_sqe.fw.xz \
             /usr/lib/firmware/qcom/gen71700_sqe.fw \
             /usr/lib/firmware/qcom/gen71700_gmu.bin \
             /usr/lib/firmware/qcom/sm7750/retroidpocket/duo/gen70e00_zap.mbn \
@@ -44,19 +49,25 @@ RUN --mount=type=bind,from=toravo-ctx,source=/,target=/ctx \
             /usr/lib/firmware/qcom/sm7750/retroidpocket/duo/adsp_dtb.mbn \
         ); \
         dracut --force --no-hostonly --reproducible --kver "$kver" \
+            --omit-drivers "qcom_q6v5_pas qcom_q6v5 qcom_sysmon qcom_pil_info dwc3-qcom dwc3-qcom-legacy" \
             --add ostree --add armada-splash --add armada-ostree-fallback \
             --install "${early_fw[*]}" \
             "/usr/lib/modules/$kver/initramfs.img" "$kver"; \
+        if lsinitrd "/usr/lib/modules/$kver/initramfs.img" | grep -q 'qcom_q6v5_pas\.ko'; then \
+            echo "ERROR: qcom_q6v5_pas.ko leaked into initramfs (breaks ADSP boot before switch-root)" >&2; \
+            exit 1; \
+        fi; \
     fi; \
     ln -sf /dev/null /etc/systemd/user/armada-bottom-screen.service; \
     printf '[zram0]\ncompression-algorithm = lz4\n' > /usr/lib/systemd/zram-generator.conf.d/99-toravo-lz4.conf; \
     printf '{\n  "games": {},\n  "global": {\n    "cores": "big",\n    "fexProfile": "fast",\n    "gamescopeCores": "little",\n    "nice": -10,\n    "scheduler": "lavd",\n    "turnipDriver": "winnative"\n  }\n}\n' > /etc/armada/game-tweaks.json; \
     printf '[Desktop Entry]\nType=Application\nName=KUnifiedPush\nHidden=true\n' > /etc/xdg/autostart/org.kde.kunifiedpush-distributor.desktop; \
     sed -i 's/^PRETTY_NAME=.*/PRETTY_NAME="Toravo Tandem OS 2.0 (AYN Thor)"/' /usr/lib/os-release || true; \
-    chmod 755 /usr/libexec/toravo-tandem-firstboot \
+    chmod 755 /usr/libexec/toravo-tandem-firstboot /usr/libexec/toravo-hw-ready \
+              /usr/lib/systemd/system-sleep/30-toravo-suspend-guard \
               /usr/share/toravo-tandem/tandem-launch \
               /usr/share/toravo-tandem/gamescope-own \
               /usr/share/toravo-tandem/thor-record; \
-    systemctl enable toravo-tandem-firstboot.service; \
+    systemctl enable toravo-tandem-firstboot.service toravo-hw-ready.service toravo-suspend-guard.service; \
     ldconfig -X; \
     bootc container lint

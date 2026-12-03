@@ -2814,12 +2814,25 @@ SLEEP_STATE = {'since': 0.0, 'froze': False, 'muted': None, 'profile': None}
 FAKE_SUSPEND_FLAG = Path('/run/armada/fake-suspend.active')
 
 
-def on_power():
-    """True while a charger or a computer feeds the Thor over USB."""
-    for supply in Path('/sys/class/power_supply').glob('*'):
+def on_power(psu_root='/sys/class/power_supply'):
+    """True while a charger or a computer feeds the Thor over USB (ignores OTG/DP VBUS sourcing & discharging battery)."""
+    root = Path(psu_root)
+    try:
+        if (root / 'battery/status').read_text().strip() == 'Discharging':
+            return False
+    except OSError:
+        pass
+    for supply in root.glob('*'):
+        name = supply.name.lower()
+        if name == 'battery' or 'source' in name:
+            continue
         try:
-            if supply.name != 'battery' and (supply / 'online').read_text().strip() == '1': return True
-        except OSError: pass
+            if (supply / 'scope').exists() and (supply / 'scope').read_text().strip() == 'Device':
+                continue
+            if (supply / 'online').read_text().strip() == '1':
+                return True
+        except OSError:
+            pass
     return False
 
 
@@ -2920,7 +2933,11 @@ def doze(on, tandem=None, keep_audio=False):
             BOTTOM_OFF['on'], BOTTOM_OFF['saved_bb'] = False, None
             if hw:
                 thor.set_companion_locked(False)
-        if was and hw: panel_sleep(False)
+        if was and hw:
+            panel_sleep(False)
+            for blp in Path('/sys/class/backlight').glob('*/bl_power'):
+                try: blp.write_text('0')
+                except OSError: pass
         for key, raw in list(DOZE.items()):
             if key in BACKLIGHTS: set_raw(key, lit(key, raw))
         DOZE.clear()
@@ -5208,8 +5225,19 @@ class PowerKey:
     SW_LID=0) enters standby and opening wakes doze. A short guard window after sleep/wake prevents wake-press bounce."""
     HOLD = 0.8
 
-    def __init__(self, lid_closed=False):
+    def __init__(self, lid_closed=False, lid_check=None):
         self.down_at, self.long_fired, self.lid_closed, self.guard_until = 0.0, False, bool(lid_closed), 0.0
+        self.lid_check = lid_check
+
+    def sync_lid(self):
+        if callable(self.lid_check):
+            try:
+                cur = self.lid_check()
+                if isinstance(cur, bool):
+                    self.lid_closed = cur
+            except OSError:
+                pass
+        return self.lid_closed
 
     def event(self, kind, code, value, now, dozing, lid_sleep=True):
         if kind == 5 and code == 0:  # SW_LID: 1 = closed, 0 = open
@@ -5225,6 +5253,8 @@ class PowerKey:
                     return 'wake'
             return None
         if kind != 1 or code != 116: return None
+        if self.lid_closed:
+            self.sync_lid()
         if self.lid_closed or now < self.guard_until:
             if value == 0: self.down_at, self.long_fired = 0.0, False
             return None
@@ -5253,6 +5283,7 @@ class PowerKey:
 
     def resumed(self, now):
         self.down_at, self.long_fired, self.guard_until = 0.0, False, now + 1.2
+        self.sync_lid()
         return 'wake'
 
 
@@ -5316,7 +5347,13 @@ def watch_buttons(tandem):
                     or tandem.run.get('keys') or tandem.run.get('s') == 'term' or (tandem.run.get('port') or {}).get('pad'))
     nav = lambda actions: [tandem.publish('key', {'a': a}) for a in actions if free()]
     slept = lambda: time.clock_gettime(time.CLOCK_BOOTTIME) - time.monotonic()  # grows by real kernel suspend
-    asleep, fake_asleep, pwr, vol_rep = slept(), FAKE_SUSPEND_FLAG.exists(), PowerKey(), VolRepeat()
+    lid_box = {'fd': None}
+    def _live_lid_closed():
+        lfd = lid_box['fd']
+        if lfd is None:
+            return None
+        return bool(fcntl.ioctl(lfd, 0x8008451b, bytes(8))[0] & 1)  # EVIOCGSW(8): bit 0 = SW_LID
+    asleep, fake_asleep, pwr, vol_rep = slept(), FAKE_SUSPEND_FLAG.exists(), PowerKey(lid_check=_live_lid_closed), VolRepeat()
     def lid_music_ok():
         cfg = load_config()
         if not cfg.get('lid_music', True): return False
@@ -5354,8 +5391,8 @@ def watch_buttons(tandem):
                 try: fd = os.open('/dev/input/' + node[1], os.O_RDONLY | os.O_NONBLOCK)
                 except OSError: continue  # a new device is not readable in its first moment: the next scan gets it
                 if name[1] == 'gpio-keys-lid':
-                    try: pwr.lid_closed = bool(fcntl.ioctl(fd, 0x8008451b, bytes(8))[0] & 1)  # EVIOCGSW(8): bit 0 = SW_LID
-                    except OSError: pass
+                    lid_box['fd'] = fd
+                    pwr.sync_lid()
                 span = None
                 if 'pad' in name[1].lower() or 'DualSense' in name[1]:
                     try: span = struct.unpack('6i', fcntl.ioctl(fd, 0x80184540, bytes(24)))[2]  # EVIOCGABS(ABS_X): maximum
@@ -5369,6 +5406,7 @@ def watch_buttons(tandem):
             try: data = os.read(fd, size * 32)
             except BlockingIOError: continue
             except OSError:
+                if lid_box['fd'] == fd: lid_box['fd'] = None
                 os.close(fd); del fds[fd]; nodes = {n: f for n, f in nodes.items() if f != fd}; continue
             for start in range(0, len(data) - size + 1, size):
                 _, _, kind, code, value = struct.unpack('llHHi', data[start:start + size])
@@ -5377,6 +5415,8 @@ def watch_buttons(tandem):
                     vol_rep.clear()
                     run_pwr(pwr.event(kind, code, value, t_ev, bool(DOZE), load_config().get('lid_sleep', True)), from_lid=(kind == 5))
                     continue
+                if pwr.lid_closed and kind == 1 and value == 1:
+                    pwr.sync_lid()
                 if pwr.lid_closed:
                     if DOZE.get('music') and kind == 1 and code in (114, 115):
                         step_vol(vol_rep.event(kind, code, value, t_ev)); continue

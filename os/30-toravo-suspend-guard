@@ -1,0 +1,95 @@
+#!/bin/bash
+# Toravo Tandem OS — SM8550 s2idle Suspend & Wake Guard (/usr/lib/systemd/system-sleep/30-toravo-suspend-guard)
+# Prevents all three causes of s2idle wake hangs observed on the AYN Thor:
+# 1. Ensures ADSP/CDSP remoteprocs are online before s2idle so RPMh/PMIC-GLINK never stalls.
+# 2. Forces synchronous PM ordering (/sys/power/pm_async = 0) for dual-DSI + dual-touchscreen sequencing.
+# 3. Unbinds configfs USB gadget UDC (a600000.usb) before suspend so dwc3-qcom never hangs on active NCM/ACM endpoints,
+#    and only rebinds UDC on resume when USB role is 'device' (never steals DisplayPort/host mode).
+# 4. Stops scx_lavd cleanly before CPU freeze (armada-powerd automatically restarts it within 3s after resume)
+#    and guarantees pmic_pwrkey + gpio-keys-lid wakeup & internal panel backlights are restored on resume.
+set -uo pipefail
+
+[[ "${2:-}" == suspend ]] || exit 0
+
+UDC_FILE="/sys/kernel/config/usb_gadget/thor/UDC"
+UDC_SAVE="/run/toravo-udc.saved"
+
+ensure_remoteprocs_up() {
+    local rp state
+    for rp in /sys/class/remoteproc/remoteproc*; do
+        [[ -r "$rp/state" ]] || continue
+        read -r state <"$rp/state" || continue
+        if [[ "$state" == "offline" && -w "$rp/state" ]]; then
+            printf 'start\n' >"$rp/state" 2>/dev/null || true
+        fi
+    done
+}
+
+stop_scx_by_pid() {
+    local proc comm pid
+    for proc in /proc/[0-9]*; do
+        [[ -r "$proc/comm" ]] || continue
+        read -r comm <"$proc/comm" 2>/dev/null || continue
+        case "$comm" in
+            scx_lavd|scx_cosmos|scx_bpfland)
+                pid="${proc#/proc/}"
+                kill -TERM "$pid" 2>/dev/null || true
+                ;;
+        esac
+    done
+}
+
+restore_wakeups() {
+    local wk
+    for wk in /sys/devices/platform/gpio-keys-lid/power/wakeup \
+              /sys/devices/platform/soc@0/*.spmi/spmi-0/0-00/*:pon@*/*:pwrkey/power/wakeup; do
+        [[ -w "$wk" ]] && printf 'enabled\n' >"$wk" 2>/dev/null || true
+    done
+}
+
+case "${1:-}" in
+    pre)
+        [[ -w /sys/power/pm_async ]] && printf '0\n' >/sys/power/pm_async 2>/dev/null || true
+        ensure_remoteprocs_up
+        stop_scx_by_pid
+        if [[ -r "$UDC_FILE" && -w "$UDC_FILE" ]]; then
+            udc_cur="$(tr -d '\n' <"$UDC_FILE" 2>/dev/null || true)"
+            if [[ -n "$udc_cur" ]]; then
+                printf '%s\n' "$udc_cur" >"$UDC_SAVE" 2>/dev/null || true
+                printf '\n' >"$UDC_FILE" 2>/dev/null || true
+            fi
+        fi
+        ;;
+    post)
+        ensure_remoteprocs_up
+        restore_wakeups
+        systemctl try-restart armada-powerd.service 2>/dev/null || true
+        if [[ -r "$UDC_SAVE" && -w "$UDC_FILE" ]]; then
+            udc_saved="$(tr -d '\n' <"$UDC_SAVE" 2>/dev/null || true)"
+            rm -f -- "$UDC_SAVE"
+            role="device"
+            for rf in /sys/class/usb_role/*/role; do
+                [[ -r "$rf" ]] && read -r role <"$rf" 2>/dev/null && break
+            done
+            if [[ -n "$udc_saved" && "$role" == "device" && -e "/sys/class/udc/$udc_saved" ]]; then
+                cur_u="$(tr -d '\n' <"$UDC_FILE" 2>/dev/null || true)"
+                [[ -z "$cur_u" ]] && printf '%s\n' "$udc_saved" >"$UDC_FILE" 2>/dev/null || true
+            fi
+        fi
+        # If the clamshell lid is open on wake, ensure bl_power is unblanked on both OLED panels
+        lid_closed=0
+        if [[ -r /usr/lib/armada/input-lib ]]; then
+            # shellcheck disable=SC1091
+            source /usr/lib/armada/input-lib 2>/dev/null || true
+            if declare -F armada_lid_closed >/dev/null && armada_lid_closed 2>/dev/null; then
+                lid_closed=1
+            fi
+        fi
+        if (( lid_closed == 0 )); then
+            for blp in /sys/class/backlight/*/bl_power; do
+                [[ -w "$blp" ]] && printf '0\n' >"$blp" 2>/dev/null || true
+            done
+        fi
+        ;;
+esac
+exit 0

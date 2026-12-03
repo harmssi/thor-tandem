@@ -1,0 +1,12 @@
+[Unit]
+Description=Toravo Tandem OS — Verify SM8550 ADSP/CDSP, Sync-Suspend & Wakeup Sources
+After=systemd-modules-load.service local-fs.target armada-ssc.service
+Before=sddm.service systemd-suspend.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/toravo-hw-ready
+
+[Install]
+WantedBy=multi-user.target
