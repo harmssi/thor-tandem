@@ -26,7 +26,32 @@ The interface speaks English or German (Settings › Look › Language; the inst
 
 ![Dual-Screen PC & Retro Library on AYN Thor](docs/screenshots/steam-library-dual.png)
 
-## New in 2.0.0 — 7 Dual-Screen Companion Upgrades, Desk Dock Cockpit & Tandem OS 2.0 (`7.2.6` DP / `s2idle` Kernel)
+## New in 2.1.0 — 12 Original-Art Classic Companions, Live Port Telemetry, Visual RetroAchievements & JRPG `PP-OCRv4` Translator
+
+- **12 Authentic Original-Game-Art Companions ("Echte Spiel-Optik" · Zero Shipped Game Assets · `ui/decks/mister_art.py`, `ui/decks/mister_decks.py`, `ui/decks/pokemon_jp_deck.py`):**
+  - Extracts real palettes, RLE sprites, tiles, and UI textures at runtime directly from your own installed game files on the Thor:
+  - **New Native ARM64 Open-Source Ports + Live 4 Hz UDP Telemetry (`127.0.0.1:8782`):**
+    1. **Warcraft II: Tides of Darkness + Beyond the Dark Portal (`stratagus`):** Blizzard 1995 stone/gold/iron sidebar (`ALLIANZ ⇄ HORDE` faction toggle), live `GOLD · WOOD · OIL · DEMAND/SUPPLY` telemetry bar, 1–9 shield groups, 3×3 `46×38` cameo command card & precision RTS trackpad.
+    2. **Die Siedler II: Gold Edition (`s25client` / Return to the Roots):** Blue Byte Roman travertine marble & emerald slab (`IO.DAT`), live `BOARDS · STONES · COAL · GOLD · COINS · SOLDIERS / GENERALS` telemetry ticker, 12 riveted building/economy actions, Gold-to-General chain & Roman road trackpad.
+    3. **Heroes of Might and Magic II: Gold (`fheroes2`):** Royal stained-glass & gilded filigree tome (`ICN` sprites from `HEROES2.AGG`), 7-resource crest strip, sun/moon banner & adventure/battle trackpad.
+    4. **Blood: One Unit Whole Blood (`raze`):** Caleb's Cabal gothic altar (`TILES008.ART` + `QAV` Pitchfork `Tile 3222` & Gargoyle statusbar `Tile 2200`), live `HP · ARMOR · AMMO` telemetry & glowing `● AKTIV` equipped weapon plaque.
+    5. **Duke Nukem 3D: Atomic Edition (`raze`):** 3D Realms EDF titanium hazard console (`DUKE3D.GRP`), live `HP · ARMOR · AMMO` telemetry & active LED weapon slot highlight.
+    6. **Star Wars: Dark Forces (`theforceengine`):** Kyle Katarn's Imperial durasteel phosphor-green CRT datapad (`TEXTURES.GOB` / `SPRITES.GOB`), F5–F8 hardware gear LEDs, live `SHIELDS · HEALTH · AMMO` readout & active blaster slot highlight.
+  - **New MS-DOS, Classic Macintosh & Japanese Game Boy Original-Art Companions:**
+    7. **Worms Reinforcements CD (1995):** Real-time Team17 `GSC3` LZSS/RLE decoder (`SCORB` `W[GRENADE]RMS | WIND` bar + 24 lit `24×12` `ICONS` weapon cameos), 1–5s fuse & min/max bounce switches, 20-weapon matrix & airstrike camera trackpad.
+    8. **Theme Park CD (1994):** Real-time Bullfrog `MMENU-0` + `MPANEL-0.TAB/.DAT` RLE sprite decoder, 12 park construction/research/finance/staff tiles, Bullfrog strategy guide & park trackpad.
+    9. **Dungeon Master I & II (`dm_runes`):** FTL chiseled granite wall, twin torches, interactive 4×6 glowing Rune Caster with live spell decoder, 3×2 movement pad & live DOSBox-Pure analog mouse slab.
+    10. **Star Wars: X-Wing Collector's CD-ROM (`xwing`):** Incom T-65 hologram schematic (`BLUEPRNT.LFD`), dual deflector shield arcs, ELS Laser/Shield/Engine power bars & flight switches.
+    11. **Classic Macintosh System 7.5.5 & Infocom Z-Machine (`mac_classic`):** Pixel-authored Susan Kare Finder menu bar, Happy Mac, `⌘` shortcuts + ADB trackpad, plus an Amber-CRT Infocom Interactive Fiction parser (`LOOK`, `INVENTORY`, `EXAMINE`, compass rose) for *Zork*, *Planetfall* & *Hitchhiker's Guide*.
+    12. **Pocket Monsters: Aka (`pokemon_jp`):** Direct 1bpp/2bpp Game Boy ROM tile/border extraction + live RAM tap with instant German translation, Hepburn Romaji, Kana lookup & grammar notes.
+- **Visual Live RetroAchievements Trophy Showcase (`tandem.py`, `ui/tandem_ui.py`, `ui/decks/universal.py`):**
+  - Dedicated **`🏆 Erfolge` (`Trophies`)** sub-tab with cached official `64×64` unlocked & locked RA badge artwork, hero completion progress bar (`X / Y · Points · %`), live **`★ HARDCORE` / `SOFTCORE`** toggle, `All / Open / Earned` filters, `⚠ MISSABLE` & `👑 WIN` tags, and tappable `📌` next-goal pins.
+- **Universal JRPG Live Dialogue Translator with Dedicated Japanese `PP-OCRv4` (`thor_translate.py`, `thor_ocr_worker.py`, `ui/decks/translator.py`):**
+  - Bundles dedicated Japanese `japan_PP-OCRv4_rec.onnx` + `japan_dict.txt` (>98 % Kana + Kanji accuracy on 16-bit pixel fonts) with bicubic + unsharp-mask upscaling, sentence-segmented CTranslate2 offline `ja → en → de` NMT, 100 % offline Hepburn Romaji generator, live **`🇯🇵 JRPG Grammar & Particle Guide`**, and automatic `JA + Bottom Dialogue` activation across all Super Famicom (`sfc`) & `(Japan)` titles.
+- **Toravo Tandem OS `2.1.0` & Reliability Hardening (`os/Containerfile`, `thor_updater.py`, `companion.py`):**
+  - Automatic staleness refresh for all 22 Libretro cores while preserving custom `*_real_libretro.so` tap wrappers, PNG `IEND` completeness guard for async `gamescopectl screenshot`, and `toravo-own-session.conf` systemd drop-in eliminating `armada-steam-default-session.service` boot stalls.
+
+Earlier in 2.0.0 — 7 Dual-Screen Companion Upgrades, Desk Dock Cockpit & Tandem OS 2.0 (`7.2.6` DP / `s2idle` Kernel):
 
 - **7 New Dual-Screen & Companion Features (`thor_v2.py`, `ui/decks/hud_map_views.py`, `ui/dock_cockpit.py`, `tandem.py`):**
   1. **Live HUD & Minimap Magnifier (`HUD Zoom`):** Mirrors 1–2 user-drawn regions of the top `1920×1080` screen onto the bottom `1240×1080` OLED at `2×–6×` zoom (presets + dual-split + optional 1:1 touch click-through to `:0`).

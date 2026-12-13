@@ -26,9 +26,14 @@ cp -a "$SRC/." "$DEST/"
 rm -f "$DEST/gamescope-steam-hook"
 chmod 755 "$DEST/tandem-launch" "$DEST/gamescope-own" "$DEST/thor-record"
 
-# Activate Tandem as default gamescope session client
+# Activate Tandem as default gamescope session client & skip Steam default-session blocker in own-session mode
 install -m 644 "$SRC/gamescope-steam-hook" "$SESS/steam"
 touch "$CFG/own-session"
+mkdir -p "$HOME_DIR/.config/systemd/user/armada-steam-default-session.service.d"
+cat > "$HOME_DIR/.config/systemd/user/armada-steam-default-session.service.d/toravo-own-session.conf" <<'EOF'
+[Unit]
+ConditionPathExists=!%h/.config/tandem/own-session
+EOF
 
 # Desktop & App icons
 [ -f "$DEST/tandem.svg" ] && install -m 644 "$DEST/tandem.svg" "$ICONS/tandem.svg"

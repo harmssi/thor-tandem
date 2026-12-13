@@ -40,10 +40,71 @@ def _date_str(en=False):
     return f'{wd} {tm.tm_mday}. {mo}'
 
 
+_POOL_CACHE = (None, 0, ())
+
+
 def _cover_games(win):
-    games = [g for g in (win.L.get('games') or [])
-             if (g.get('box') or g.get('cover')) and g.get('s') not in ('app', 'term') and g.get('inst') not in ('no', 'load')]
-    return games
+    global _POOL_CACHE
+    raw = win.L.get('games') or []
+    fav = frozenset(win.L.get('fav') or ())
+    pin = frozenset(win.L.get('pinned') or ())
+    played = win.L.get('played') or {}
+    ckey = (id(raw), len(raw), len(fav), len(pin), len(played))
+    if _POOL_CACHE[0] == ckey:
+        return _POOL_CACHE[2]
+    eligible = [g for g in raw
+                if (g.get('box') or g.get('cover')) and g.get('s') not in ('app', 'term') and g.get('inst') not in ('no', 'load')]
+    if len(eligible) <= 160:
+        _POOL_CACHE = (ckey, len(eligible), eligible)
+        return eligible
+    # Balance large retro catalogs (e.g. 2,000+ C64 / 800+ MAME) so curated platforms, favorites, and rich boxart shine
+    by_sys = {}
+    featured = []
+    seen = set()
+    for g in eligible:
+        gid = g['id']
+        if gid in fav or gid in pin or (played.get(gid) or {}).get('last'):
+            featured.append(g)
+            seen.add(gid)
+        else:
+            by_sys.setdefault(g.get('s', ''), []).append(g)
+    balanced = list(featured)
+    for sys_id in sorted(by_sys):
+        grp = by_sys[sys_id]
+        # Prefer entries with metadata/logo/dedicated shot (real boxart rather than bare snap)
+        grp.sort(key=lambda x: (
+            0 if (x.get('logo') or x.get('shot') or x.get('year') or x.get('desc')) else 1,
+            ui.jhash(x['id']),
+        ))
+        cap = 28 if len(grp) > 60 else len(grp)
+        balanced.extend(grp[:cap])
+    # Interleave deterministically so every screensaver cycle mixes all platforms evenly
+    rng = random.Random(424242)
+    rng.shuffle(balanced)
+    _POOL_CACHE = (ckey, len(balanced), balanced)
+    return balanced
+
+
+def prewarm(win):
+    """Preload the initial Kosmos & Arcade screensaver cards in the background so frame 0 has zero placeholder boxes."""
+    games = _cover_games(win)
+    if not games:
+        return
+    t = time.time()
+    n_slots = min(28, len(games))
+    span = 2.44
+    warm_next, warm_now = [], []
+    for slot in range(n_slots):
+        tier = slot % 4
+        speed = 0.022 + tier * 0.0075 + (slot % 2) * 0.0025
+        cycle = int((t * speed + slot * (span / n_slots)) // span)
+        warm_now.append(games[(slot * 23 + cycle * 13) % len(games)])
+        warm_next.append(games[(slot * 23 + (cycle + 1) * 13) % len(games)])
+    # Queue next-cycle first so LIFO worker stack pops warm_now (current visible cards) FIRST!
+    _preload_art(win, warm_next, max_px=380)
+    _preload_art(win, warm_now, max_px=380)
+    arc_slot = int(t // 12.0)
+    _preload_art(win, (games[((arc_slot + 1) * 19 + 5) % len(games)], games[(arc_slot * 19 + 5) % len(games)]), max_px=440)
 
 
 def _game_color(win, game):
@@ -98,11 +159,11 @@ def _card_sprite(win, gm, base_w, base_h, col, tier=2, max_px=380):
     has_box = bool(gm.get('box'))
     src = gm.get('box') or gm.get('cover')
     imgs = getattr(win, 'saver_imgs', None) or win.thumbs
-    img = imgs.get(src, max_px, max_px, cover=False) if src else None
+    img = imgs.get(src, max_px, max_px, cover=False, retry=3) if src else None
     if img is False and gm.get('box') and gm.get('cover'):
         has_box = False
         src = gm['cover']
-        img = imgs.get(src, max_px, max_px, cover=False)
+        img = imgs.get(src, max_px, max_px, cover=False, retry=3)
 
     ready = bool(img and not getattr(img, 'isNull', lambda: True)() and img.width() > 0 and img.height() > 0)
     bw_i, bh_i = max(24, round(base_w)), max(32, round(base_h))
@@ -327,7 +388,7 @@ def _draw_kosmos(win, p, W, H, side_idx, t):
         for tier, slot, gm, local_cy, cw, ch in sorted(drawable, key=lambda d: (d[0], d[1])):
             cx = W * (lanes[slot % len(lanes)] + 0.026 * math.sin(t * 0.34 + slot * 1.9))
             col = _game_color(win, gm)
-            sp = _card_sprite(win, gm, cw, ch, col, tier=tier, max_px=340 if tier < 3 else 400)
+            sp = _card_sprite(win, gm, cw, ch, col, tier=tier, max_px=380)
             p.drawImage(int(round(cx - sp.width() * 0.5)), int(round(local_cy - sp.height() * 0.5)), sp)
 
         if upcoming:

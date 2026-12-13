@@ -140,7 +140,36 @@ def http(path, data=None, timeout=300, addr=None):
     return stream
 
 
+_HTTP_TLS = threading.local()
+
+
 def fetch(path, data=None, addr=None):
+    if data is None:
+        import http.client as _httpclient
+        target = addr or ADDR
+        conn = getattr(_HTTP_TLS, 'conn', None)
+        conn_addr = getattr(_HTTP_TLS, 'addr', None)
+        for attempt in range(2):
+            try:
+                if conn is None or conn_addr != target:
+                    if conn is not None:
+                        try: conn.close()
+                        except OSError: pass
+                    conn = _httpclient.HTTPConnection(target[0], target[1], timeout=30)
+                    _HTTP_TLS.conn, _HTTP_TLS.addr = conn, target
+                conn.request('GET', '/' + path.lstrip('/'))
+                resp = conn.getresponse()
+                body = resp.read()
+                if resp.status != 200:
+                    raise OSError(f'{path}: kein 200')
+                return body
+            except (OSError, _httpclient.HTTPException):
+                try:
+                    if conn is not None: conn.close()
+                except OSError: pass
+                conn = _HTTP_TLS.conn = None
+                if attempt == 1:
+                    break
     with http(path, data, addr=addr) as stream: return stream.read()
 
 
@@ -323,13 +352,33 @@ def load_image(path, w, h, cover=True, addr=None):
         cover = True
 
     if cover == 'square':
+        if w and h and orig_w and orig_h and not is_pixel_art:
+            k_sq = max(w / orig_w, h / orig_h)
+            if k_sq < 0.5:
+                k2 = min(1.0, k_sq * 2.0)
+                reader.setScaledSize(QSize(max(1, round(orig_w * k2)), max(1, round(orig_h * k2))))
         img = reader.read()
         if img.isNull(): return False
         if w and h and img.width() and img.height():
+            ar_sq = orig_w / orig_h if (orig_w and orig_h) else (img.width() / img.height())
             if is_pixel_art and (img.width() < w or img.height() < h):
                 mult = max(2, min(4, math.ceil(max(w / img.width(), h / img.height()))))
                 img = img.scaled(img.width() * mult, img.height() * mult,
                                  Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.FastTransformation)
+            # Strongly non-square artwork (2:3 vertical flyers/capsules or 4:3/16:9 title screens):
+            # fit cleanly over a darkened blurred self-backdrop so no game logo/title is ever sliced off!
+            if ar_sq < 0.77 or ar_sq > 1.28:
+                fit = img.scaled(w, h, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+                blur = img.scaled(16, 16, Qt.AspectRatioMode.KeepAspectRatioByExpanding, Qt.TransformationMode.SmoothTransformation)
+                blur = blur.scaled(w, h, Qt.AspectRatioMode.KeepAspectRatioByExpanding, Qt.TransformationMode.SmoothTransformation)
+                out = QImage(w, h, QImage.Format.Format_ARGB32_Premultiplied)
+                p = QPainter(out)
+                p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
+                p.drawImage(0, 0, blur, (blur.width() - w) // 2, (blur.height() - h) // 2, w, h)
+                p.fillRect(0, 0, w, h, QColor(6, 8, 14, 108))
+                p.drawImage((w - fit.width()) // 2, (h - fit.height()) // 2, fit)
+                p.end()
+                return out
             portrait = img.height() > img.width() * 1.14
             tw = round(w * 1.04) if portrait else w
             th = round(h * 1.04) if portrait else h
@@ -387,7 +436,7 @@ class Images:
 
     def __init__(self, limit, ready, addr=None, workers=2):
         self.cache, self.todo, self.lock, self.wake, self.limit, self.ready, self.addr = OrderedDict(), [], threading.Lock(), threading.Semaphore(0), limit, ready, addr
-        self.failed, self.alive = {}, True
+        self.failed, self.alive, self.workers = {}, True, workers
         for _ in range(workers): threading.Thread(target=self.work, daemon=True).start()
 
     def get(self, path, w=0, h=0, cover=True, retry=0):
@@ -396,31 +445,48 @@ class Images:
         with self.lock:
             if key in self.cache:
                 self.cache.move_to_end(key)
-                if self.cache[key] is not False or not retry or time.time() - self.failed.get(key, 0) < retry: return self.cache[key]
+                val = self.cache[key]
+                if val is None:
+                    # Still visible on screen while queued: promote to top of LIFO stack ahead of scrolled-past tiles
+                    if not self.todo or self.todo[-1] != key:
+                        self.todo.append(key)
+                        self.wake.release()
+                    return None
+                if val is not False or not retry or time.time() - self.failed.get(key, 0) < retry:
+                    return val
             self.cache[key] = None
             self.todo.append(key)
             while len(self.cache) > self.limit: self.cache.popitem(last=False)
         self.wake.release()
         return None
 
+    def drop_failed(self):
+        with self.lock:
+            for k in [k for k, v in self.cache.items() if v is False]:
+                del self.cache[k]
+            self.failed.clear()
+
     def close(self):  # the owner is done: end the threads, drop the pictures
         self.alive = False
         with self.lock: self.cache.clear()
-        for _ in range(2): self.wake.release()
+        for _ in range(max(2, self.workers)): self.wake.release()
 
     def work(self):
         while True:
             self.wake.acquire()
             if not self.alive: return
             with self.lock:
+                if not self.todo: continue
                 key = self.todo.pop()  # newest request first: that is what is on screen now
-                if key not in self.cache: continue
+                if key not in self.cache or self.cache[key] is not None: continue
             try: img = load_image(*key, addr=self.addr)
             except Exception: img = False
             with self.lock:
                 if key in self.cache: self.cache[key] = img
                 if img is False: self.failed[key] = time.time()
-            if self.alive: self.ready.emit()
+            if self.alive:
+                try: self.ready.emit()
+                except RuntimeError: return
 
 
 class Tandem(QRasterWindow):
@@ -458,7 +524,7 @@ class Tandem(QRasterWindow):
         self.zoom = 1.0
         self.moved = False
         self.fonts, self.svgs, self.u = {}, {}, 1.0
-        self.images = Images(18 if screen == 'top' else 96, self.loaded)  # top: hero, logo and preview; bottom: tiles and frames
+        self.images = Images(24 if screen == 'top' else 320, self.loaded, workers=2 if screen == 'top' else 4)  # top: hero, logo and preview; bottom: tiles and frames
         self.ov_raw, self.ov_cache = {}, {}  # persistent platform mask/overlay frames (instant on theme/era switch)
         self.comp_cache = OrderedDict()
         self._cfg_seq, self._last_overlays = 0, True
@@ -558,12 +624,32 @@ class Tandem(QRasterWindow):
         self.ov_cache[ck] = scaled
         return scaled
 
+    def _prewarm_system_icons(self):
+        W = self.width() or 1240
+        u = W / 100.0
+        cols = self.grid_cols()
+        gap = (2.2 if cols <= 4 else 1.7 if cols == 6 else 2.0) * u
+        cw = W - 5.2 * u
+        sz = max(16, round((cw - (cols - 1) * gap) / cols))
+        for sinfo in (self.L.get('systems') or {}).values():
+            if isinstance(sinfo, dict) and sinfo.get('cover'):
+                self.images.get(sinfo['cover'], sz, sz, 'square')
+
     def load(self):
         def got(library):
             if library:
                 self.L = library
+                self.images.drop_failed()
+                self.thumbs.drop_failed()
+                self.saver_imgs.drop_failed()
+                for k_ov in [k for k, v in self.ov_raw.items() if v is False]:
+                    del self.ov_raw[k_ov]
+                for k_oc in [k for k, v in self.ov_cache.items() if v is False]:
+                    del self.ov_cache[k_oc]
                 if self.side == 'bottom':
                     self._prewarm_overlays()
+                    self._prewarm_system_icons()
+                screensaver.prewarm(self)
         self.call('api/library', then=got)
 
     def pulse(self):
@@ -855,7 +941,7 @@ class Tandem(QRasterWindow):
     def game_accent(self, items):
         """The colour of the game or app in front (running, else selected); None for the theme's own accent."""
         if not THEME['gameAccent']: return None
-        it = next((g for g in self.L['games'] if g['id'] == self.RUN['id']), None) if self.playing() else items[self.S['i']] if items else None
+        it = next((g for g in self.L['games'] if g['id'] == self.RUN['id']), None) if self.playing() else items[max(0, min(self.S['i'], len(items) - 1))] if items else None
         if not it or it.get('kind'): return None
         if it.get('s') in ('app', 'term'):
             c, bg = QColor(iisu_fx.app_profile(it)['accent']), QColor(THEME['colors']['bg'])
@@ -887,7 +973,12 @@ class Tandem(QRasterWindow):
                      'letsgo': 'world_decks', 'mania': 'world_decks', 'ffres': 'world_decks', 'tomodachi': 'world_decks',
                      'wow': 'classic_decks', 'sunshine': 'classic_decks', 'luigis_mansion': 'classic_decks',
                      'ttyd': 'classic_decks', 'mkdd': 'classic_decks', 'melee': 'classic_decks',
-                     'ac_gc': 'classic_decks', 'crash_woc': 'classic_decks'}.get(comp)
+                     'ac_gc': 'classic_decks', 'crash_woc': 'classic_decks',
+                     'settlers2': 'mister_decks', 'homm2': 'mister_decks', 'warcraft2': 'mister_decks',
+                     'darkforces': 'mister_decks', 'blood': 'mister_decks', 'duke3d': 'mister_decks', 'raze_fps': 'mister_decks',
+                     'dm_runes': 'mister_decks', 'xwing': 'mister_decks',
+                     'worms': 'mister_decks', 'themepark': 'mister_decks', 'mac_classic': 'mister_decks',
+                     'pokemon_jp': 'pokemon_jp_deck'}.get(comp)
                     if comp and not self.RUN.get('pack') and not self.RUN.get('dual') else None)
         name = (DECKS.get(str(self.RUN.get('appid')))
                 or (self.RUN.get('port') or {}).get('deck')
@@ -2348,7 +2439,7 @@ class Tandem(QRasterWindow):
         it = RUN if P else items[self.S['i']] if items else None
         full, hero = QRectF(0, 0, W, H), self.hero
         if (it or {}).get('id') != hero['key']: hero['key'], hero['kt'] = (it or {}).get('id'), time.time()
-        art = self.images.get(it['hero'], W, H, 'hero') if it and it.get('hero') else False
+        art = self.images.get(it['hero'], W, H, 'hero', retry=3) if it and it.get('hero') else False
         if art and art is not hero['cur']: hero['prev'], hero['cur'], hero['t0'] = hero['cur'], art, time.time()
         if it:
             shown = art or (hero['cur'] if art is None else None)  # while the next picture loads, the last one stays
@@ -3094,45 +3185,125 @@ class Tandem(QRasterWindow):
         # tinted, not filled: it stays on screen for the whole game (OLED)
         return self.button(p, QRectF(x0, bottom - 6.3 * u, cw, 6.3 * u), 'Spiel beenden', self.confirm_quit, ('u', 2.2, 600), WARN, faded(WARN, .14), None, 1.4)
 
+    def _draw_ra_badge(self, p, rect, badge_id, earned, points=0, hardcore=False):
+        """Render an official 64x64 RetroAchievements badge (or golden trophy emblem while loading)."""
+        u = self.u
+        img = None
+        if badge_id:
+            url = f'api/ra_badge?b={badge_id}&lock={0 if earned else 1}'
+            got = self.images.get(url, 64, 64, 'square')
+            if isinstance(got, QImage) and not got.isNull():
+                img = got
+        border_c = QColor('#facc15') if (earned and hardcore) else (LIVE if earned else LINE)
+        self.box(p, rect, 0.9 * u, RAISED if earned else PANEL, border_c, 1.6 if earned else 1.0)
+        if img is not None:
+            inner = QRectF(rect.x() + 2, rect.y() + 2, rect.width() - 4, rect.height() - 4)
+            p.drawImage(inner, img)
+        else:
+            glyph = '🏆' if earned else '🔒'
+            self.text(p, glyph, rect.x(), rect.y() + rect.height() * 0.14, ('u', 1.85, 700),
+                      QColor('#facc15') if earned else MUTED, rect.width(), 1)
+            if points:
+                self.text(p, f'{points}P', rect.x(), rect.bottom() - 1.55 * u, ('m', 1.02, 700),
+                          FOCUS if earned else MUTED, rect.width(), 1)
+
     def achievements(self, p, y):
-        """The running game's RetroAchievements from y on (with tappable 📌 target pins); returns the y below them."""
+        """Visual RetroAchievements Trophy Showcase: Hero Progress Bar, Hardcore/Softcore Toggle, Pinned Next Goals & 64x64 Badges."""
         A, u, x0, cw = self.ACH, self.u, 2.6 * self.u, self.width() - 5.2 * self.u
-        f, w = ('u', 1.9), cw - 3.2 * u
-        if A.get('note'): return y + self.text(p, A['note'], x0, y, ('u', 2), MUTED, cw, lh=1.45, lines=None)
+        if A.get('note'):
+            return y + self.text(p, A['note'], x0, y, ('u', 2), MUTED, cw, lh=1.45, lines=None)
+
+        total = max(0, int(A.get('total') or 0))
+        earned = max(0, int(A.get('earned') or 0))
+        earned_hc = max(0, int(A.get('earned_hc') or 0))
+        pts = int(A.get('points') or 0)
+        max_pts = int(A.get('max_points') or max(pts, sum(int(x.get('p') or 0) for x in (A.get('list') or ()))))
+        pct = int(round(100.0 * earned / total)) if total else 0
+        hc_on = bool(A.get('hardcore'))
+        flt = getattr(self, '_ach_filter', 'all')
+
+        # 1) Hero Trophy Progress Card + Hardcore/Softcore Switch + Filter Pills
+        hero_r = QRectF(x0, y, cw, 9.2 * u)
+        self.box(p, hero_r, 1.6 * u, RAISED, QColor('#facc15', ) if earned == total and total > 0 else LINE)
+        self.text(p, f'🏆 RETROACHIEVEMENTS  ·  {earned} / {total} ERFOLGE ({pct} %)',
+                  x0 + 1.5 * u, y + 0.85 * u, ('d', 1.78, 700, .03), QColor('#fde047'), cw - 19.0 * u)
+        sub_pts = f'{pts} / {max_pts} Punkte' + (f'  ·  ★ {earned_hc} Hardcore' if earned_hc else '')
+        self.text(p, sub_pts, x0 + 1.5 * u, y + 3.15 * u, ('u', 1.42, 500), MUTED, cw - 19.0 * u)
+
+        hc_r = QRectF(hero_r.right() - 16.6 * u, y + 0.9 * u, 15.2 * u, 3.6 * u)
+        self.capsule(p, hc_r, faded(QColor('#f59e0b'), .24) if hc_on else PANEL, QColor('#facc15') if hc_on else LINE)
+        self.text(p, '★ HARDCORE' if hc_on else 'SOFTCORE', hc_r.x(), hc_r.y(), ('d', 1.38, 700),
+                  QColor('#fde047') if hc_on else MUTED, hc_r.width(), 1, 3.6 / 1.38)
+        self.hit(hc_r, lambda: (self.haptic(), self.post('api/ra_hardcore', {'on': not hc_on},
+                 then=lambda r: r and (A.update(hardcore=bool(r.get('hardcore'))), self.update()))), name='ach:hc_tog')
+
+        # Progress bar + Filter pills
+        bar_w = cw - 30.5 * u
+        bar_r = QRectF(x0 + 1.5 * u, y + 6.0 * u, max(12.0 * u, bar_w), 1.7 * u)
+        self.capsule(p, bar_r, PANEL, LINE)
+        if total > 0 and earned > 0:
+            fw = max(1.7 * u, bar_r.width() * min(1.0, earned / float(total)))
+            self.capsule(p, QRectF(bar_r.x(), bar_r.y(), fw, bar_r.height()), LIVE, None)
+        if total > 0 and earned_hc > 0:
+            hw = max(1.7 * u, bar_r.width() * min(1.0, earned_hc / float(total)))
+            self.capsule(p, QRectF(bar_r.x(), bar_r.y(), hw, bar_r.height()), QColor('#facc15'), None)
+
+        fx = hero_r.right() - 27.2 * u
+        for fkey, flbl in (('all', 'Alle'), ('open', 'Offen'), ('done', 'Erreicht')):
+            fr = QRectF(fx, y + 5.25 * u, 8.4 * u, 3.1 * u)
+            fon = (flt == fkey)
+            self.capsule(p, fr, faded(FOCUS, .22) if fon else PANEL, FOCUS if fon else LINE)
+            self.text(p, flbl, fr.x(), fr.y(), ('u', 1.30, 700 if fon else 500), FOCUS if fon else MUTED, fr.width(), 1, 3.1 / 1.30)
+            self.hit(fr, lambda k=fkey: (self.haptic(), setattr(self, '_ach_filter', k), self.update()), name='ach:flt:' + fkey)
+            fx += 8.9 * u
+
+        y += 10.2 * u
         pinned = set(A.get('pinned') or [])
         items_all = A.get('list') or []
         pin_items = [a for a in items_all if a.get('t') in pinned and not a.get('e')]
         if pin_items:
-            self.text(p, '📌 ANGEHEFTETE ZIELE', x0, y, ('u', 1.4, 700, .09), FOCUS, cw)
-            y += 2.3 * u
+            self.text(p, '📌 ALS NÄCHSTES ANGEHEFTET (TIPPEN ZUM LÖSEN)', x0, y, ('u', 1.36, 700, .08), FOCUS, cw)
+            y += 2.2 * u
             for pa in pin_items:
-                pr = QRectF(x0, y, cw, 5.4 * u)
-                self.box(p, pr, 1.4 * u, faded(FOCUS, .12), faded(FOCUS, .55))
-                self.text(p, '📌 ' + pa['t'], x0 + 1.5 * u, y + .7 * u, ('u', 1.82, 700), TEXT, w - 7 * u)
-                self.text(p, pa.get('d') or '', x0 + 1.5 * u, y + 2.9 * u, ('u', 1.48, 400), MUTED, w - 2 * u)
+                pr = QRectF(x0, y, cw, 6.2 * u)
+                self.box(p, pr, 1.4 * u, faded(FOCUS, .13), faded(FOCUS, .62))
+                self._draw_ra_badge(p, QRectF(x0 + 0.9 * u, y + 0.7 * u, 4.8 * u, 4.8 * u), pa.get('b'), False, pa.get('p', 0))
+                self.text(p, '📌 ' + pa['t'], x0 + 6.5 * u, y + 0.75 * u, ('u', 1.80, 700), TEXT, cw - 15.5 * u)
+                self.text(p, f'+{pa.get("p", 0)} Pkt.', x0 + cw - 9.0 * u, y + 0.85 * u, ('d', 1.50, 700), FOCUS, 7.6 * u, 2)
+                self.text(p, pa.get('d') or '', x0 + 6.5 * u, y + 3.25 * u, ('u', 1.44, 400), MUTED, cw - 8.0 * u)
                 t_pin = pa['t']
-                self.hit(pr, lambda t_p=t_pin: self.post('api/ach_pin', {'title': t_p}, then=lambda r: r and (A.update(pinned=r.get('pinned', [])), self.update())),
-                         name='achpin:' + t_pin)
-                y += 6.2 * u
-            y += .6 * u
-        self.spans(p, x0, y, [(f'Erfolge {A["earned"]} / {A["total"]}', ('u', 2, 600), TEXT), (f' · {A["points"]} Punkte', ('u', 2), MUTED)], 1.45)
-        y += 2 * u * 1.45 + u
-        for a in items_all:
-            rows = self.wrap(a.get('d') or '', f, w, None)
-            h = (1 + len(rows)) * 1.9 * u * 1.3 + 2.2 * u
+                self.hit(pr, lambda t_p=t_pin: self.post('api/ach_pin', {'title': t_p},
+                         then=lambda r: r and (A.update(pinned=r.get('pinned', [])), self.update())), name='achpin:' + t_pin)
+                y += 6.9 * u
+            y += 0.5 * u
+
+        shown = [a for a in items_all if (flt == 'all' or (flt == 'open' and not a.get('e')) or (flt == 'done' and a.get('e')))]
+        f_desc = ('u', 1.56)
+        text_w = cw - 9.2 * u
+        for a in shown:
+            rows = self.wrap(a.get('d') or '', f_desc, text_w - 6.8 * u, 2)
+            h = max(6.4 * u, (1 + len(rows)) * 1.65 * u * 1.25 + 2.0 * u)
             ar = QRectF(x0, y, cw, h)
-            is_pin = a.get('t') in pinned and not a.get('e')
-            self.box(p, ar, 1.6 * u, PANEL, FOCUS if is_pin else None)
-            prefix = '✓ ' if a.get('e') else ('📌 ' if is_pin else '')
-            self.text(p, prefix + a['t'], x0 + 1.6 * u, y + 1.1 * u, ('u', 1.9, 600), LIVE if a.get('e') else (FOCUS if is_pin else TEXT), w - 8 * u, lh=1.3)
-            self.text(p, str(a.get('p', '')), x0 + 1.6 * u, y + 1.1 * u, ('u', 1.9, 600), FOCUS, w, 2, 1.3)
-            for n, row in enumerate(rows): self.text(p, row, x0 + 1.6 * u, y + 1.1 * u + (n + 1) * 1.9 * u * 1.3, f, MUTED, lh=1.3)
-            if not a.get('e') and a.get('t'):
+            earned_a = bool(a.get('e'))
+            hc_a = bool(a.get('hc'))
+            is_pin = a.get('t') in pinned and not earned_a
+            tp_a = a.get('tp') or ''
+            self.box(p, ar, 1.5 * u, PANEL, QColor('#facc15') if hc_a else (LIVE if earned_a else (FOCUS if is_pin else None)))
+            self._draw_ra_badge(p, QRectF(x0 + 1.0 * u, y + (h - 4.8 * u) * 0.5, 4.8 * u, 4.8 * u),
+                                a.get('b'), earned_a, a.get('p', 0), hc_a)
+            tag_txt = '  ⚠ VERPASSBAR' if tp_a == 'missable' else ('  👑 FINALE' if tp_a == 'win_condition' else '')
+            prefix = ('★ ' if hc_a else '✓ ') if earned_a else ('📌 ' if is_pin else '')
+            t_col = QColor('#fde047') if hc_a else (LIVE if earned_a else (FOCUS if is_pin else TEXT))
+            self.text(p, prefix + a.get('t', '') + tag_txt, x0 + 6.7 * u, y + 0.9 * u, ('u', 1.76, 700), t_col, text_w - 7.5 * u, lh=1.25)
+            self.text(p, f'{a.get("p", 0)} Pkt.', x0 + cw - 8.8 * u, y + 0.95 * u, ('d', 1.48, 700), FOCUS, 7.4 * u, 2)
+            for n, row in enumerate(rows):
+                self.text(p, row, x0 + 6.7 * u, y + 3.25 * u + n * 1.56 * u * 1.25, f_desc, MUTED, text_w - 2.0 * u, lh=1.25)
+            if not earned_a and a.get('t'):
                 t_a = a['t']
-                self.hit(ar, lambda t_p=t_a: self.post('api/ach_pin', {'title': t_p}, then=lambda r: r and (A.update(pinned=r.get('pinned', [])), self.update())),
-                         name='ach:' + t_a)
-            y += h + u
-        return y - u
+                self.hit(ar, lambda t_p=t_a: self.post('api/ach_pin', {'title': t_p},
+                         then=lambda r: r and (A.update(pinned=r.get('pinned', [])), self.update())), name='ach:' + t_a)
+            y += h + 0.85 * u
+        return y - 0.85 * u
 
     def framed_cover(self, x, cover, size):
         """Composites a game cover through Cocoon's platform mask.png + overlay.png in Modern era (8-bit/16-bit use era frames)."""
@@ -3158,7 +3329,7 @@ class Tandem(QRasterWindow):
         qp.drawImage(0, 0, over.scaled(size, size, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation) if over.width() != size or over.height() != size else over)
         qp.end()
         self.comp_cache[key] = out
-        while len(self.comp_cache) > 64: self.comp_cache.popitem(last=False)
+        while len(self.comp_cache) > 256: self.comp_cache.popitem(last=False)
         return out, True
 
     def tile(self, p, rect, x, n, on, vis_k=0):
@@ -3185,7 +3356,7 @@ class Tandem(QRasterWindow):
             for k, a in ((1.6, .10), (.9, .16)): self.box(p, rect.adjusted(-k * u, -k * u + .9 * u, k * u, k * u + .9 * u), r + k * u, rgba(0, 0, 0, a * min(1.0, t)))
             if THEME['glow']: self.box(p, rect.adjusted(-1.1 * u, -1.1 * u, 1.1 * u, 1.1 * u), r + 1.1 * u, faded(FOCUS, .24 * THEME['glow'] * min(1.0, t)))
         size = max(16, round(base.width()))
-        cover = self.images.get(x['cover'], size, size, 'square') if x.get('cover') else False
+        cover = self.images.get(x['cover'], size, size, 'square', retry=3) if x.get('cover') else False
         framed = False
         if cover:
             comp, framed = self.framed_cover(x, cover, size)
@@ -3208,21 +3379,24 @@ class Tandem(QRasterWindow):
                 self.text(p, sub_t, band.x() + .65 * u, band.y(), sf, QColor('#f8fafc'), band.width() - 2.6 * u if framed else band.width() - 1.3 * u, 0, band_h / (1.24 * u))
         else:
             self.box(p, rect, r, QBrush(self.paint_of(x, rect)))
-            if cover is False:
-                if x.get('kind') == 'sys':
-                    iisu_fx.draw_system_tile_art(self, p, rect, x)
-                    rows = self.wrap(x['t'], ('u', 1.6, 700), rect.width() - 2.8 * u, 2)
-                    lh = 1.6 * u * 1.2
-                    for k, row in enumerate(rows):
-                        self.text(p, row, rect.x() + 1.4 * u, rect.bottom() - 1.3 * u - (len(rows) - k) * lh, ('u', 1.6, 700), ON_ART, lh=1.2)
-                elif x.get('s') in ('app', 'term'):
-                    iisu_fx.draw_app_tile_art(self, p, rect, x, on=on)
-                else:
-                    self.text(p, x['t'][:1].upper(), rect.x() + 1.4 * u, rect.y() + .6 * u, ('u', 6, 700), rgba(255, 255, 255, .22), lh=1)
-                    rows = self.wrap(x['t'], ('u', 1.6, 600), rect.width() - 2.8 * u, 2)
-                    lh = 1.6 * u * 1.2
-                    for k, row in enumerate(rows):
-                        self.text(p, row, rect.x() + 1.4 * u, rect.bottom() - 1.3 * u - (len(rows) - k) * lh, ('u', 1.6, 600), ON_ART, lh=1.2)
+            p.save()
+            if cover is None:
+                p.setOpacity(p.opacity() * .74)
+            if x.get('kind') == 'sys':
+                iisu_fx.draw_system_tile_art(self, p, rect, x)
+                rows = self.wrap(x['t'], ('u', 1.6, 700), rect.width() - 2.8 * u, 2)
+                lh = 1.6 * u * 1.2
+                for k, row in enumerate(rows):
+                    self.text(p, row, rect.x() + 1.4 * u, rect.bottom() - 1.3 * u - (len(rows) - k) * lh, ('u', 1.6, 700), ON_ART, lh=1.2)
+            elif x.get('s') in ('app', 'term'):
+                iisu_fx.draw_app_tile_art(self, p, rect, x, on=on)
+            else:
+                self.text(p, x['t'][:1].upper(), rect.x() + 1.4 * u, rect.y() + .6 * u, ('u', 6, 700), rgba(255, 255, 255, .22), lh=1)
+                rows = self.wrap(x['t'], ('u', 1.6, 600), rect.width() - 2.8 * u, 2)
+                lh = 1.6 * u * 1.2
+                for k, row in enumerate(rows):
+                    self.text(p, row, rect.x() + 1.4 * u, rect.bottom() - 1.3 * u - (len(rows) - k) * lh, ('u', 1.6, 600), ON_ART, lh=1.2)
+            p.restore()
         if not framed and not (x.get('kind') == 'sys' and cover):
             iisu_fx.draw_square_rim(self, p, rect, x, r, on=on)
         if on and t > 0:

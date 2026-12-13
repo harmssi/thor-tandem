@@ -27,7 +27,7 @@ if hasattr(os, 'sched_setaffinity') and (os.cpu_count() or 0) >= 8:
     except OSError:
         pass
 
-from PIL import Image, ImageOps
+from PIL import Image, ImageFilter, ImageOps
 from rapidocr_onnxruntime import RapidOCR
 import ctranslate2
 import sentencepiece as spm
@@ -38,11 +38,108 @@ HANGUL_RE = re.compile(r'[\uac00-\ud7af]')
 CYRILLIC_RE = re.compile(r'[\u0400-\u04ff]')
 
 _OCR = None
+_OCR_JA = None
 _MODELS = {}  # pair_name ('en_de', 'ja_en', ...) -> (sp_src, sp_tgt, translator)
 
+# Hepburn Romaji table for 100% offline Japanese Kana reading in SFC / GB / PS1 JRPGs
+_ROMAJI_DIGRAPHS = {
+    'きゃ': 'kya', 'きゅ': 'kyu', 'きょ': 'kyo', 'ぎゃ': 'gya', 'ぎゅ': 'gyu', 'ぎょ': 'gyo',
+    'しゃ': 'sha', 'しゅ': 'shu', 'しょ': 'sho', 'じゃ': 'ja', 'じゅ': 'ju', 'じょ': 'jo',
+    'ちゃ': 'cha', 'ちゅ': 'chu', 'ちょ': 'cho', 'にゃ': 'nya', 'にゅ': 'nyu', 'にょ': 'nyo',
+    'ひゃ': 'hya', 'ひゅ': 'hyu', 'ひょ': 'hyo', 'びゃ': 'bya', 'びゅ': 'byu', 'びょ': 'byo',
+    'ぴゃ': 'pya', 'ぴゅ': 'pyu', 'ぴょ': 'pyo', 'みゃ': 'mya', 'みゅ': 'myu', 'みょ': 'myo',
+    'りゃ': 'rya', 'りゅ': 'ryu', 'りょ': 'ryo', 'ふぁ': 'fa', 'ふぃ': 'fi', 'ふぇ': 'fe', 'ふぉ': 'fo',
+    'てぃ': 'ti', 'でぃ': 'di', 'うぃ': 'wi', 'うぇ': 'we', 'うぉ': 'wo', 'ゔぁ': 'va', 'ゔぃ': 'vi', 'ゔぇ': 've', 'ゔぉ': 'vo',
+}
+_ROMAJI_MONO = {
+    'あ': 'a', 'い': 'i', 'う': 'u', 'え': 'e', 'お': 'o',
+    'か': 'ka', 'き': 'ki', 'く': 'ku', 'け': 'ke', 'こ': 'ko',
+    'が': 'ga', 'ぎ': 'gi', 'ぐ': 'gu', 'げ': 'ge', 'ご': 'go',
+    'さ': 'sa', 'し': 'shi', 'す': 'su', 'せ': 'se', 'そ': 'so',
+    'ざ': 'za', 'じ': 'ji', 'ず': 'zu', 'ぜ': 'ze', 'ぞ': 'zo',
+    'た': 'ta', 'ち': 'chi', 'つ': 'tsu', 'て': 'te', 'と': 'to',
+    'だ': 'da', 'ぢ': 'ji', 'づ': 'zu', 'で': 'de', 'ど': 'do',
+    'な': 'na', 'に': 'ni', 'ぬ': 'nu', 'ね': 'ne', 'の': 'no',
+    'は': 'ha', 'ひ': 'hi', 'ふ': 'fu', 'へ': 'he', 'ほ': 'ho',
+    'ば': 'ba', 'び': 'bi', 'ぶ': 'bu', 'べ': 'be', 'ぼ': 'bo',
+    'ぱ': 'pa', 'ぴ': 'pi', 'ぷ': 'pu', 'ぺ': 'pe', 'ぽ': 'po',
+    'ま': 'ma', 'み': 'mi', 'む': 'mu', 'め': 'me', 'も': 'mo',
+    'や': 'ya', 'ゆ': 'yu', 'よ': 'yo',
+    'ら': 'ra', 'り': 'ri', 'る': 'ru', 'れ': 're', 'ろ': 'ro',
+    'わ': 'wa', 'ゐ': 'wi', 'ゑ': 'we', 'を': 'o', 'ん': 'n', 'ゔ': 'vu',
+    'ぁ': 'a', 'ぃ': 'i', 'ぅ': 'u', 'ぇ': 'e', 'ぉ': 'o',
+    '。': '. ', '、': ', ', '！': '! ', '？': '? ', '「': '“', '」': '”', '『': '“', '』': '”', '・': ' · ', '　': ' ',
+}
 
-def get_ocr():
-    global _OCR
+
+def kana_to_romaji(text):
+    """Convert Hiragana & Katakana in Japanese dialogue to readable Hepburn Romaji (100% offline)."""
+    if not text or not KANA_RE.search(text):
+        return ''
+    # Normalize Katakana (U+30A1..U+30F6) to Hiragana (U+3041..U+3096) for lookup
+    norm = []
+    for ch in text:
+        cp = ord(ch)
+        if 0x30A1 <= cp <= 0x30F6:
+            norm.append(chr(cp - 0x60))
+        else:
+            norm.append(ch)
+    s = ''.join(norm)
+    out = []
+    i, n = 0, len(s)
+    geminate = False
+    while i < n:
+        ch = s[i]
+        if ch == 'っ':
+            geminate = True
+            i += 1
+            continue
+        if ch == 'ー':
+            if out and out[-1] and out[-1][-1] in 'aeiou':
+                out[-1] = out[-1] + out[-1][-1]
+            i += 1
+            continue
+        pair = s[i:i + 2]
+        if len(pair) == 2 and pair in _ROMAJI_DIGRAPHS:
+            rom = _ROMAJI_DIGRAPHS[pair]
+            if geminate and rom:
+                rom = rom[0] + rom
+            geminate = False
+            out.append(rom)
+            i += 2
+            continue
+        if ch in _ROMAJI_MONO:
+            rom = _ROMAJI_MONO[ch]
+            if geminate and rom and rom[0].isalpha():
+                rom = ('t' if rom.startswith('ch') else rom[0]) + rom
+            geminate = False
+            out.append(rom)
+        else:
+            geminate = False
+            out.append(ch)
+        i += 1
+    res = re.sub(r'[ \t]+', ' ', ''.join(out)).strip()
+    return res
+
+
+def get_ocr(lang='auto', models_root=None):
+    global _OCR, _OCR_JA
+    if lang == 'ja' and models_root:
+        ja_dir = Path(models_root) / 'ja_ocr'
+        ja_rec = ja_dir / 'japan_PP-OCRv4_rec.onnx'
+        ja_keys = ja_dir / 'japan_dict.txt'
+        if ja_rec.is_file() and ja_keys.is_file():
+            if _OCR_JA is None:
+                _OCR_JA = RapidOCR(
+                    use_angle_cls=False,
+                    det_limit_side_len=736,
+                    text_score=0.48,
+                    rec_model_path=str(ja_rec),
+                    rec_keys_path=str(ja_keys),
+                    intra_op_num_threads=4,
+                    inter_op_num_threads=1,
+                )
+            return _OCR_JA
     if _OCR is None:
         _OCR = RapidOCR(
             use_angle_cls=False,
@@ -74,12 +171,26 @@ def load_nmt_pair(models_root, pair):
 
 def run_nmt(pair_tuple, text):
     sp_src, sp_tgt, tr = pair_tuple
-    lines = [ln.strip() for ln in str(text or '').splitlines() if ln.strip()]
-    if not lines:
+    raw_lines = [ln.strip() for ln in str(text or '').splitlines() if ln.strip()]
+    if not raw_lines:
         return ''
-    batches = [sp_src.encode(ln, out_type=str) for ln in lines]
-    res = tr.translate_batch(batches, beam_size=2, max_decoding_length=256)
-    return '\n'.join(sp_tgt.decode(r.hypotheses[0]) for r in res)
+    # Argos/Marian CTranslate2 models are trained per-sentence and stop at the first EOS after [.!?。！？]
+    out_lines = []
+    for ln in raw_lines:
+        sents = [s.strip() for s in re.split(r'(?<=[.!?。！？])\s*', ln) if s.strip()]
+        if not sents:
+            continue
+        batches = [sp_src.encode(s, out_type=str) for s in sents]
+        res = tr.translate_batch(batches, beam_size=2, max_decoding_length=256, replace_unknowns=True)
+        decoded = []
+        for r in res:
+            d = sp_tgt.decode(r.hypotheses[0]).replace('⁇', '').strip()
+            d = re.sub(r'\s{2,}', ' ', d)
+            if d:
+                decoded.append(d)
+        if decoded:
+            out_lines.append(' '.join(decoded))
+    return '\n'.join(out_lines)
 
 
 def detect_script(text):
@@ -230,7 +341,8 @@ def handle(req):
             except Exception:
                 pass
         tr_txt, det = translate_offline(word, src, models_root, target)
-        return {'ok': True, 'engine': 'offline', 'word': word, 'translation': tr_txt, 'reading': '', 'meanings': []}
+        return {'ok': True, 'engine': 'offline', 'word': word, 'translation': tr_txt,
+                'reading': kana_to_romaji(word) if det == 'ja' else '', 'meanings': []}
 
     if cmd == 'ocr_translate':
         img_path = req.get('image') or ''
@@ -247,18 +359,34 @@ def handle(req):
             y1 = max(y0 + 16, min(h, round((ny + nh) * h)))
             img = img.crop((x0, y0, x1, y1))
         cw, ch = img.size
-        # Upscale low-res pixel-art / small dialogue crops; downscale full 1080p frames to 1280px for 2.3x faster DBNet
-        if ch < 220:
-            scale = 2 if ch >= 110 else 3
-            img = img.resize((cw * scale, ch * scale), Image.Resampling.BILINEAR)
+        # Upscale low-res 8/16-bit pixel-art / small dialogue crops with unsharp mask; downscale full 1080p frames to 1280px
+        if ch < 260:
+            scale = 2 if ch >= 120 else 3
+            img = img.resize((cw * scale, ch * scale), Image.Resampling.BICUBIC)
             img = ImageOps.autocontrast(img, cutoff=1)
+            img = img.filter(ImageFilter.UnsharpMask(radius=1.1, percent=130, threshold=2))
         elif cw > 1280:
             ratio = 1280.0 / cw
             img = img.resize((1280, max(32, round(ch * ratio))), Image.Resampling.BILINEAR)
 
         import numpy as np
         arr = np.asarray(img)[:, :, ::-1]  # RGB -> BGR for RapidOCR
-        boxes, _ = get_ocr()(arr)
+        prefer_ja = bool(req.get('prefer_ja')) or (src == 'ja')
+        ocr_primary = get_ocr('ja' if prefer_ja else 'auto', models_root)
+        boxes, _ = ocr_primary(arr)
+        # In auto mode without prefer_ja, if Chinese recognizer sees low-confidence or sparse CJK (because Hiragana/Katakana
+        # aren't in ch_PP-OCRv4_rec), automatically retry with japan_PP-OCRv4_rec and pick the higher-confidence transcript!
+        if src == 'auto' and not prefer_ja:
+            ocr_ja = get_ocr('ja', models_root)
+            if ocr_ja is not ocr_primary:
+                avg_c = (sum(float(b[2] or 0) for b in (boxes or [])) / max(1, len(boxes or []))) if boxes else 0.0
+                prelim = group_ocr_boxes(boxes)
+                if not prelim or avg_c < 0.80 or CJK_RE.search(prelim):
+                    ja_boxes, _ = ocr_ja(arr)
+                    ja_avg = (sum(float(b[2] or 0) for b in (ja_boxes or [])) / max(1, len(ja_boxes or []))) if ja_boxes else 0.0
+                    ja_txt = group_ocr_boxes(ja_boxes)
+                    if ja_txt and (KANA_RE.search(ja_txt) or ja_avg > avg_c + 0.04):
+                        boxes = ja_boxes
         source_text = group_ocr_boxes(boxes)
         if not source_text:
             return {'ok': True, 'empty': True, 'source': '', 'translated': '', 'reading': '', 'detected': '', 'engine': mode}
@@ -283,6 +411,8 @@ def handle(req):
         if not translated:
             translated, detected = translate_offline(source_text, src, models_root, target)
             used_engine = 'offline'
+        if detected == 'ja' and not romaji:
+            romaji = kana_to_romaji(source_text)
 
         # Extract tappable word tokens (up to 18 unique words)
         if detected in ('ja', 'zh'):

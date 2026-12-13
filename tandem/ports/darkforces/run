@@ -1,0 +1,64 @@
+#!/bin/bash
+# run: starts Star Wars: Dark Forces natively via The Force Engine (TFE) on AYN Thor.
+set -eu
+HERE="$(cd "$(dirname "$0")" && pwd)"
+BASE="$HERE/data"
+DIST="$HERE/dist"
+mkdir -p "$BASE/home/.local/share/TheForceEngine"
+
+find_df() {
+    for d in "${DF_DATA:-}" "$(cat "$BASE/data-path" 2>/dev/null || true)" \
+             "/run/media/$USER/THOR/Games/Ports/darkforces" "$HOME/Games/Ports/darkforces" "$HERE/gamedata"; do
+        if [ -n "$d" ] && { [ -f "$d/DARK.GOB" ] || [ -f "$d/dark.gob" ]; }; then
+            echo "$d" > "$BASE/data-path"
+            printf '%s' "$d"
+            return 0
+        fi
+    done
+    return 1
+}
+
+GAMEDATA="$(find_df)" || { echo "Dark Forces: DARK.GOB nicht gefunden." >&2; exit 1; }
+
+CFG="$BASE/home/.local/share/TheForceEngine/settings.ini"
+if [ ! -f "$CFG" ]; then
+    cat > "$CFG" << EOF
+[Window]
+width=1920
+height=1080
+baseWidth=1920
+baseHeight=1080
+fullscreen=true
+vsync=true
+
+[Graphics]
+gameWidth=1920
+gameHeight=1080
+widescreen=true
+asyncFramebuffer=true
+colorMode=1
+
+[Game]
+game="Dark Forces"
+
+[Dark_Forces]
+sourcePath="$GAMEDATA/"
+EOF
+fi
+
+python3 "$HERE/../thor_rts_pad.py" --profile bridge &
+PAD=$!
+cleanup() {
+    trap - TERM INT EXIT
+    kill -TERM "$PAD" 2>/dev/null || true
+}
+trap cleanup TERM INT EXIT
+
+export HOME="$BASE/home"
+export XDG_DATA_HOME="$BASE/home/.local/share"
+export TFE_DATA_HOME="$DIST/share/TheForceEngine"
+export LD_LIBRARY_PATH="$DIST/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export SDL_VIDEO_MINIMIZE_ON_FOCUS_LOSS=0
+cd "$DIST/share/TheForceEngine"
+"$DIST/bin/theforceengine"
+cleanup

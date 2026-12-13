@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pokémon Rot – Japanisch live</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DotGothic16&family=M+PLUS+Rounded+1c:wght@500;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #121318; --flaeche: #1c1e25; --linie: #2e313b; --text: #eef0f4; --dim: #9ba1ad;
+    --rot: #e8452a; --gelb: #ffd25e; --papier: #fbfaf3; --tinte: #17191e;
+    --jp: "M PLUS Rounded 1c", "Hiragino Maru Gothic ProN", "Hiragino Sans", "Noto Sans JP", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); }
+  body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; min-height: 100vh;
+         padding: 2.2vh 2.6vw; display: flex; flex-direction: column; gap: 2.2vh; }
+
+  header { display: flex; justify-content: space-between; align-items: center; gap: 2vw; flex-wrap: wrap; }
+  .titel { display: flex; align-items: baseline; gap: .8em; }
+  .titel b { font-family: "DotGothic16", var(--jp); font-weight: 400; font-size: 1.7rem; color: var(--rot); letter-spacing: .06em; }
+  .titel span { color: var(--dim); font-size: 1rem; }
+  .live { display: inline-flex; align-items: center; gap: .4em; font-size: .85rem; color: var(--dim); }
+  .live i { width: .55em; height: .55em; border-radius: 50%; background: #3ccf6e; }
+  .live.aus i { background: #6b7080; }
+
+  .steuer { display: flex; align-items: center; gap: .5rem; background: var(--flaeche); border: 1px solid var(--linie);
+            border-radius: 999px; padding: .3rem .4rem; font-size: .95rem; }
+  .steuer button, .steuer select { font: inherit; color: var(--text); background: transparent; border: 0; border-radius: 999px;
+            padding: .35em .85em; cursor: pointer; }
+  .steuer button:hover, .steuer select:hover { background: #ffffff10; }
+  .steuer button[aria-pressed="true"] { background: var(--rot); color: #fff; }
+  .steuer select option { background: var(--flaeche); }
+  .steuer label { display: inline-flex; align-items: center; gap: .5em; padding: 0 .6em; color: var(--dim); cursor: pointer; }
+  .trenner { width: 1px; align-self: stretch; background: var(--linie); margin: .2rem .1rem; }
+  input[type=range] { accent-color: var(--rot); width: 7.5rem; }
+  input[type=checkbox] { accent-color: var(--rot); width: 1.05em; height: 1.05em; }
+
+  .buehne { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 2.2vw; align-items: start; flex: 1; }
+  @media (max-aspect-ratio: 5/4) { .buehne { grid-template-columns: 1fr; } }
+
+  .geraet { background: linear-gradient(160deg, #2c2f38, #22242b); border-radius: 22px; padding: 1.4vw; box-shadow: 0 18px 40px #0007; }
+  #spiel { width: 100%; aspect-ratio: 10 / 9; image-rendering: pixelated; border-radius: 6px; display: block; background: #000; }
+  .geraet small { display: flex; justify-content: space-between; color: #a8adb9; font-size: .75rem; letter-spacing: .12em;
+                  text-transform: uppercase; margin-top: .9vw; padding: 0 .2vw; }
+
+  /* Textfenster wie im Spiel: Papier mit doppeltem Rahmen */
+  .fenster { position: relative; background: var(--papier); color: var(--tinte); border-radius: 12px;
+             border: 4px solid var(--tinte); box-shadow: 0 0 0 4px var(--papier), 0 0 0 8px var(--tinte), 0 18px 40px #0007;
+             margin: 8px; padding: 2.4vh 2.4vw 3vh; min-height: 9rem; overflow: hidden; transition: opacity .4s; }
+  .fenster .zeile { font-family: var(--jp); font-weight: 700; display: flex; flex-wrap: nowrap; white-space: nowrap; column-gap: .9em; row-gap: .2em;
+                    font-size: calc(clamp(1.7rem, 3.3vw, 3.3rem) * var(--zoom, 1)); line-height: 1.15; margin-bottom: 1.6vh; }
+  .fenster .zeile:last-of-type { margin-bottom: 0; }
+  .fenster.voll .zeile { font-size: calc(clamp(1.1rem, 1.9vw, 2rem) * var(--zoom, 1)); margin-bottom: .9vh; }
+  ruby { ruby-position: under; }
+  rt { font-family: system-ui, -apple-system, sans-serif; font-weight: 600; font-size: .4em; color: #b3541e;
+       letter-spacing: .02em; padding-top: .35em; }
+  .fenster .pfeil { position: absolute; right: 1.4vw; bottom: 1vh; font-size: 1.3rem; animation: wippen 1s steps(2) infinite; }
+  @keyframes wippen { 50% { transform: translateY(4px); } }
+  .kisten { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 2vh 2vw; margin: 8px 8px 2.4vh; }
+  .wahl.neben { display: block; font-size: calc(clamp(1.1rem, 1.9vw, 2rem) * var(--zoom, 1)); }
+  .wahl.neben .zeile { font-size: 1em; margin-bottom: .5em; column-gap: .6em; }
+  .wahl.neben rt { font-size: .55em; }
+  .wahl { flex: none; background: var(--papier); border: 4px solid var(--tinte); border-radius: 8px;
+          box-shadow: 0 0 0 4px var(--papier), 0 0 0 8px var(--tinte); padding: 1.4vh 1.8vw 1.4vh 1vw;
+          font-family: var(--jp); font-weight: 700; font-size: calc(clamp(1.5rem, 2.6vw, 2.6rem) * var(--zoom, 1)); line-height: 1.1; }
+  .wahl { display: grid; column-gap: 1.2em; row-gap: .5em; }
+  .wahl .opt { display: flex; align-items: baseline; white-space: nowrap; }
+  .wahl .zeiger { width: 1.1em; flex: none; }
+  .wahl i { font-style: normal; font-family: system-ui, sans-serif; font-weight: 600; font-size: .42em; color: #6f747e; margin-left: .6em; }
+  .fenster.spieltext { display: flex; flex-direction: column; justify-content: flex-end; }
+  .fenster .warte { font-family: var(--jp); color: #6f747e; font-size: 1.4rem; }
+  .fenster .warte small { font-family: system-ui, sans-serif; font-size: .75em; }
+  .alt .fenster, .alt #deutsch { opacity: .7; }
+
+  #deutsch { background: var(--flaeche); border: 1px solid var(--linie); border-radius: 16px; padding: 2.2vh 2.2vw;
+             font-size: clamp(1.25rem, 2.2vw, 2.15rem); line-height: 1.35; transition: opacity .4s; }
+  .marke { display: block; font-size: .72rem; letter-spacing: .14em; text-transform: uppercase; color: var(--dim); margin-bottom: .5em; }
+  #deutsch .leer { color: var(--dim); font-size: 1.05rem; }
+
+  #menue { display: flex; flex-wrap: wrap; gap: .5rem; }
+  #menue span { font-family: var(--jp); background: var(--flaeche); border: 1px solid var(--linie); border-radius: 10px;
+                padding: .35em .7em; font-size: 1.15rem; }
+  #menue span em { font-style: normal; color: var(--gelb); font-family: system-ui, sans-serif; font-size: .8em; margin-left: .45em; }
+
+  #menue span i { font-style: normal; color: #c9ced8; font-family: system-ui, sans-serif; font-size: .8em; margin-left: .45em; }
+  #grammatik { background: var(--flaeche); border: 1px solid var(--linie); border-radius: 16px; padding: 1.8vh 2.2vw; }
+  #grammatik dl { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: .55em 1.2em; align-items: baseline; }
+  #grammatik dt { font-family: var(--jp); font-weight: 700; font-size: 1.25rem; color: var(--gelb); }
+  #grammatik dt small { font-family: system-ui, sans-serif; font-weight: 400; color: var(--dim); font-size: .7em; margin-left: .5em; }
+  #grammatik dt b { font-family: system-ui, sans-serif; font-size: .75em; font-weight: 600; color: #f0a35e; margin-left: .25em; }
+  #grammatik dd { margin: 0; font-size: 1.05rem; line-height: 1.4; }
+  details { background: var(--flaeche); border: 1px solid var(--linie); border-radius: 16px; padding: 1.2vh 1.6vw; }
+  summary { cursor: pointer; color: var(--dim); font-size: .85rem; letter-spacing: .12em; text-transform: uppercase; }
+  #verlauf { list-style: none; margin: .8em 0 0; padding: 0; display: flex; flex-direction: column; gap: .8em; max-height: 30vh; overflow: auto; }
+  #verlauf li { border-top: 1px solid var(--linie); padding-top: .7em; }
+  #verlauf .jp { font-family: var(--jp); font-size: 1.05rem; color: var(--dim); }
+  #verlauf .ro { font-size: .95rem; color: #b3541e; filter: brightness(1.5); margin-top: .1em; }
+  #verlauf .de { font-size: 1.05rem; margin-top: .2em; }
+  :focus-visible { outline: 2px solid var(--gelb); outline-offset: 2px; }
+  /* Breitbild: 2×2-Raster, alles fest, nur innen scrollen:
+     Game Boy | Textfeld (gleich hoch)
+     Verlauf  | Deutsch + Menüwörter + Grammatik (kompakt, so hoch wie der Verlauf) */
+  .oben, .unten { display: flex; flex-direction: column; gap: 2vh; min-height: 0; min-width: 0; }
+  #menue:empty { display: none; }
+  @media (min-aspect-ratio: 5/4) {
+    body { height: 100vh; overflow: hidden; }
+    .buehne { min-height: 0; grid-template-rows: auto minmax(0, 1fr); align-items: stretch; row-gap: 2vh; }
+    .oben #kasten { flex: 1 1 0; min-height: 0; }
+    .unten { gap: 1.2vh; }
+    #deutsch { flex: none; font-size: clamp(1rem, 1.25vw, 1.35rem); line-height: 1.3;
+               height: calc(2.6 * clamp(1rem, 1.25vw, 1.35rem) + 1.6vh); padding: max(8px, .8vh) max(12px, 1.4vw); overflow: auto; }
+    #deutsch.lang { font-size: clamp(.85rem, 1vw, 1.1rem); }   /* langer Text (Pokédex): kleiner statt abgeschnitten, Feld bleibt gleich hoch */
+    #deutsch .marke, #grammatik .marke { display: inline; margin: 0 .8em 0 0; font-size: .62rem; }
+    #grammatik { padding: max(8px, .8vh) max(12px, 1.4vw); }
+    #grammatik dl { margin-top: .3em; }
+    /* flache Kopf- und Einstellungsleiste: mehr Höhe für Deutsch und Grammatik */
+    body { padding: 1vh 2vw; gap: 1vh; }
+    .buehne { row-gap: 1.2vh; }
+    .titel b { font-size: 1.15rem; }
+    .titel span, .live { font-size: .8rem; }
+    .steuer { font-size: .8rem; padding: .25rem .5rem; }
+    .steuer button, .steuer select { padding: .2em .7em; }
+    #grammatik { flex: 1 1 0; min-height: 0; overflow: auto; }
+    #menue { flex: none; max-height: 30%; overflow: auto; }
+    #verlauf { max-height: none; flex: 1; min-height: 0; }
+    details[open] { min-height: 0; display: flex; flex-direction: column; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="titel"><b>ポケットモンスター 赤</b><span>Japanisch live</span>
+    <span class="live" id="live"><i></i><span id="info">verbinde …</span></span></div>
+  <div class="steuer" role="toolbar" aria-label="Einstellungen">
+    <button id="stumm" type="button" aria-pressed="false">🔊 Ton</button>
+    <label>Lautstärke <input type="range" id="pegel" min="0" max="7" step="1" aria-label="Lautstärke Spiel"></label>
+    <span class="trenner"></span>
+    <label><input type="checkbox" id="mit-romaji" checked> Romaji</label>
+    <label><input type="checkbox" id="mit-de" checked> Deutsch</label>
+    <label><input type="checkbox" id="mit-gr" checked> Grammatik</label>
+    <span class="trenner"></span>
+    <select id="farbe" aria-label="Farben Spielbild">
+      <option value="grau">Bild: Grau</option><option value="gruen">Bild: Game-Boy-Grün</option><option value="pocket">Bild: Pocket</option>
+    </select>
+  </div>
+</header>
+
+<div class="buehne" id="inhalt">
+  <div class="geraet" id="geraet"><canvas id="spiel" width="160" height="144" aria-label="Spielbild live"></canvas>
+    <small><span>MiSTer · Game Boy</span><span id="fps"></span></small></div>
+  <div class="oben">
+    <section class="fenster" id="kasten" aria-live="polite"></section>
+  </div>
+  <details id="verlauf-box" open><summary>Verlauf</summary><ol id="verlauf"></ol></details>
+  <div class="unten">
+    <section id="deutsch"></section>
+    <div id="menue"></div>
+    <section id="grammatik"></section>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const zeile = z => `<div class="zeile">${(z.paare || [[z.kana, z.romaji]]).map(([k, r]) =>
+  $("mit-romaji").checked ? `<ruby>${esc(k)}<rt>${esc(r)}</rt></ruby>` : `<span>${esc(k)}</span>`).join("")}</div>`;
+let letzt = "", tonBusy = false;
+
+async function holen() {
+  try {
+    const s = await (await fetch("/stand", { cache: "no-store" })).json();
+    const ok = s.info === "bereit";
+    $("info").textContent = ok ? (s.alt ? "bereit" : "live") : s.info;
+    $("live").classList.toggle("aus", !ok);
+    if (s.ton && !tonBusy) {
+      $("stumm").textContent = s.ton.stumm ? "🔇 Ton aus" : "🔊 Ton an";
+      $("stumm").setAttribute("aria-pressed", s.ton.stumm);
+      if (document.activeElement !== $("pegel")) $("pegel").value = s.ton.pegel;
+    }
+    const sig = JSON.stringify([s.pfeil, s.wahl, s.zeilen, s.deutsch, s.alt, s.verlauf, s.grammatik, $("mit-de").checked, $("mit-romaji").checked, $("mit-gr").checked]);
+    if (sig !== letzt) {
+      letzt = sig;
+      // Seite ohne Textfenster, aber erkannt (Pokédex): alle Zeilen ins weiße Feld statt unten als Kästchen
+      const seite = !s.zeilen.some(z => z.kasten) && !!s.deutsch;
+      // Menü mit Cursor (Ja/Nein, Kampf, Attacken …) wie im Spiel als weißes Kästchen unten rechts im Textfeld, ▶ = Auswahl
+      const kasten = seite ? s.zeilen : s.zeilen.filter(z => z.kasten), neben = seite ? [] : s.zeilen.filter(z => !z.kasten);
+      const wahl = s.wahl || [];
+      const spalten = Math.max(1, ...wahl.map(z => z.length));   // 2×2-Kampfmenü bleibt in Spalten ausgerichtet
+      // Menü und andere Spielfenster (Spielstand, Kampfanzeige …) als Kästchen in einer Reihe über dem Dialog –
+      // im Textfluss, können ihn so nie überdecken; Menü-Seite und oben/unten wie im Spielbild (20×18 Kacheln)
+      const [o, u, l, r] = s.wahl_rahmen || [9, 9, 10, 18];
+      const wahlHtml = wahl.length ? `<div class="wahl" style="grid-template-columns: repeat(${spalten}, auto)">` + wahl.map(reihe =>
+        reihe.map(e => `<div class="opt"${reihe.length === 1 && spalten > 1 ? ' style="grid-column:1/-1"' : ""}><span class="zeiger">${esc(e.an)}</span>${$("mit-romaji").checked ? `<ruby>${esc(e.kana)}<rt>${esc(e.romaji)}</rt></ruby>` : esc(e.kana)}${e.de && $("mit-de").checked ? `<i>${esc(e.de)}</i>` : ""}</div>`).join("")
+        + "<div></div>".repeat(reihe.length === 1 ? 0 : spalten - reihe.length)).join("") + "</div>" : "";
+      $("kasten").classList.toggle("voll", kasten.length > 3);
+      // Nebenfenster: Zeilen nach Lage im Spielbild (r = Zeile, c = Spalte) zu Blöcken zusammenfassen (z. B. Gegner oben links, eigenes Pokémon Mitte rechts)
+      const bloecke = [];
+      for (const z of [...neben].sort((a, b) => (a.r ?? 0) - (b.r ?? 0))) {
+        const b = bloecke.find(b => (z.r ?? 0) - b.unten <= 3 && Math.abs((z.c ?? 0) - b.c) <= 8);
+        if (b) { b.zeilen.push(z); b.unten = z.r ?? 0; }
+        else bloecke.push({ oben: z.r ?? 0, unten: z.r ?? 0, c: z.c ?? 0, zeilen: [z] });
+      }
+      const teile = bloecke.map(b => ({ oben: b.oben, unten: b.unten, mitte: b.c + 4, html: '<div class="wahl neben">' + b.zeilen.map(z =>
+        zeile(z).replace(/<\/div>$/, z.de && $("mit-de").checked ? `<i>${esc(z.de)}</i></div>` : "</div>")).join("") + "</div>" }));
+      if (wahlHtml) teile.push({ oben: o, unten: u, mitte: (l + r) / 2, html: wahlHtml });
+      // Kästchen, die sich im Spiel in der Höhe überschneiden, nebeneinander; sonst untereinander in Spielreihenfolge
+      teile.sort((a, b) => a.oben - b.oben);
+      const reihen = [];
+      for (const t of teile) {
+        const re = reihen[reihen.length - 1];
+        if (re && t.oben <= re.unten) { re.teile.push(t); re.unten = Math.max(re.unten, t.unten); } else reihen.push({ oben: t.oben, unten: t.unten, teile: [t] });
+      }
+      const letzteObere = reihen.map(re => re.oben < 9).lastIndexOf(true);
+      const kisten = reihen.map((re, i) => {
+        re.teile.sort((a, b) => a.mitte - b.mitte);
+        const ausr = re.teile.length > 1 ? "space-between" : re.teile[0].mitte >= 10 ? "flex-end" : "flex-start";
+        return `<div class="kisten" style="justify-content:${ausr}${i === letzteObere ? ";margin-bottom:auto" : ""}">` + re.teile.map((t, j) => j && t.mitte >= 10 ? t.html.replace('class="wahl', 'style="margin-left:auto" class="wahl') : t.html).join("") + "</div>";
+      }).join("");
+      $("kasten").classList.toggle("spieltext", !seite && !!(kasten.length || kisten));   // Dialog wie im Spiel unten im Feld
+      $("kasten").innerHTML = kisten + (kasten.length ? kasten.map(zeile).join("") + (seite || wahl.length || !s.pfeil ? "" : '<span class="pfeil" aria-hidden="true">▼</span>')
+        : kisten ? "" : '<div class="warte">テキストを まっています …<br><small>Warte auf ein Textfenster im Spiel</small></div>');
+      einpassen();
+      $("deutsch").hidden = !$("mit-de").checked;
+      $("deutsch").classList.toggle("lang", (s.deutsch || "").length > 90);   // leer stehen lassen statt ausblenden: nichts springt
+      $("deutsch").innerHTML = '<span class="marke">Deutsch</span>' + (s.deutsch ? esc(s.deutsch) : kasten.length ? '<span class="leer">(für diesen Text gibt es keine Übersetzung)</span>' : "");
+      $("menue").innerHTML = "";   // Spielfenster stehen jetzt im weißen Feld
+      const gr = s.grammatik || [];
+      $("grammatik").hidden = !$("mit-gr").checked;
+      $("grammatik").innerHTML = '<span class="marke">Grammatik</span><dl>' + gr.map(([stelle, titel, text, rStelle, rTitel]) =>
+        `<dt>${esc(titel.replace(/ \(\w+\)$/, ""))} <b>${esc(rTitel || "")}</b>${stelle !== titel ? `<small>${esc(stelle)} · ${esc(rStelle || "")}</small>` : ""}</dt><dd>${esc(text)}</dd>`).join("") + "</dl>";
+      $("verlauf").innerHTML = (s.verlauf || []).slice(1).map(v => `<li><div class="jp">${esc(v.kana)}</div>${$("mit-romaji").checked && v.romaji ? `<div class="ro">${esc(v.romaji)}</div>` : ""}${$("mit-de").checked ? `<div class="de">${esc(v.deutsch)}</div>` : ""}</li>`).join("");
+      $("verlauf-box").hidden = (s.verlauf || []).length < 2;
+      $("inhalt").classList.toggle("alt", s.alt);
+    }
+  } catch (e) { $("info").textContent = "keine Verbindung zum MiSTer"; $("live").classList.add("aus"); }
+  setTimeout(holen, 100);
+}
+for (const id of ["mit-de", "mit-romaji", "mit-gr"]) {
+  if (localStorage[id]) $(id).checked = localStorage[id] === "true";
+  $(id).onchange = () => { letzt = ""; localStorage[id] = $(id).checked; };
+}
+
+// Ton: echte Lautstärke des MiSTer (Fernseher/HDMI), wie die Lautstärke-Tasten am Gerät
+const tonSetzen = async q => { tonBusy = true; try { await fetch("/ton?" + q, { cache: "no-store" }); } finally { tonBusy = false; } };
+$("stumm").onclick = () => tonSetzen("stumm=" + ($("stumm").getAttribute("aria-pressed") === "true" ? 0 : 1));
+$("pegel").onchange = () => tonSetzen("pegel=" + $("pegel").value);
+holen();
+
+// Spielbild: Strom aus je 160×144 Helligkeits-Bytes; 4 Graustufen → gewählte Palette
+const PALETTEN = {
+  grau:   [[252, 252, 252], [168, 168, 168], [96, 96, 96], [0, 0, 0]],
+  gruen:  [[155, 188, 15], [139, 172, 15], [48, 98, 48], [15, 56, 15]],
+  pocket: [[224, 219, 205], [168, 159, 148], [112, 107, 102], [43, 43, 38]],
+};
+$("farbe").value = localStorage.farbe || "grau";
+$("farbe").onchange = () => { localStorage.farbe = $("farbe").value; };
+const GROESSE = 160 * 144, ctx = $("spiel").getContext("2d"), bild = ctx.createImageData(160, 144);
+let bilder = 0;
+// Spielzeile nie umbrechen: normale Schriftgröße, nur eine zu breite Zeile wird passend verkleinert
+function einpassen() {
+  // Passt der ganze Inhalt (Kästchen + Dialog) nicht ins weiße Feld, alles gleichmäßig verkleinern
+  const k = $("kasten");
+  k.style.setProperty("--zoom", 1);
+  for (let i = 0; i < 3; i++) {
+    k.style.justifyContent = "flex-start";          // sonst läuft Überhang nach oben weg und ist nicht messbar
+    const fw = Math.min(1, ...[...k.querySelectorAll(".kisten, .wahl")].map(e => e.clientWidth / e.scrollWidth)),
+          fh = k.clientHeight / k.scrollHeight;
+    k.style.justifyContent = "";
+    const f = Math.min(fw, fh);
+    if (f >= 0.995) break;
+    k.style.setProperty("--zoom", (parseFloat(k.style.getPropertyValue("--zoom")) * f * 0.97).toFixed(3));
+  }
+  for (const z of $("kasten").querySelectorAll(".zeile")) {
+    z.style.fontSize = "";
+    const f = z.clientWidth / z.scrollWidth;
+    if (f < 1) z.style.fontSize = parseFloat(getComputedStyle(z).fontSize) * f * 0.98 + "px";
+  }
+}
+addEventListener("resize", einpassen);
+setInterval(() => { $("fps").textContent = bilder ? `${bilder} Bilder/s` : ""; bilder = 0; }, 1000);
+async function spiel() {
+  try {
+    const leser = (await fetch("/bild", { cache: "no-store" })).body.getReader();
+    let puffer = new Uint8Array(0);
+    for (;;) {
+      const { value, done } = await leser.read();
+      if (done) break;
+      const neu = new Uint8Array(puffer.length + value.length);
+      neu.set(puffer); neu.set(value, puffer.length); puffer = neu;
+      const ganze = Math.floor(puffer.length / GROESSE);
+      if (ganze) {
+        const f = puffer.subarray((ganze - 1) * GROESSE, ganze * GROESSE), d = bild.data, p = PALETTEN[$("farbe").value];
+        for (let i = 0; i < GROESSE; i++) {
+          const v = f[i], c = p[v > 210 ? 0 : v > 132 ? 1 : v > 48 ? 2 : 3];
+          d[i * 4] = c[0]; d[i * 4 + 1] = c[1]; d[i * 4 + 2] = c[2]; d[i * 4 + 3] = 255;
+        }
+        ctx.putImageData(bild, 0, 0);
+        bilder++;
+        puffer = puffer.slice(ganze * GROESSE);
+      }
+    }
+  } catch (e) {}
+  setTimeout(spiel, 1000);   // Verbindung weg → neu verbinden
+}
+spiel();
+</script>
+</body>
+</html>

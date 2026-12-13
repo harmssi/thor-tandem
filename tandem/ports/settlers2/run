@@ -1,0 +1,67 @@
+#!/bin/bash
+# run: starts Die Siedler II: Gold Edition natively via Return to the Roots (s25client) on AYN Thor,
+# paired with thor_rts_pad.py (gamepad-to-cursor + hotkeys + Dual-Screen Touch-Deck XTest bridge).
+set -eu
+HERE="$(cd "$(dirname "$0")" && pwd)"
+BASE="$HERE/data"
+DIST="$HERE/dist"
+mkdir -p "$BASE/home/.s25rttr"
+
+find_s2() {
+    for d in "${S2_DATA:-}" "$(cat "$BASE/data-path" 2>/dev/null || true)" \
+             "/run/media/$USER/THOR/Games/Ports/settlers2" "$HOME/Games/Ports/settlers2" "$HERE/gamedata"; do
+        if [ -n "$d" ] && [ -d "$d/DATA" ] && [ -d "$d/GFX" ]; then
+            echo "$d" > "$BASE/data-path"
+            printf '%s' "$d"
+            return 0
+        fi
+    done
+    return 1
+}
+
+GAMEDATA="$(find_s2)" || { echo "Siedler II: keine Gold-Edition-Daten (DATA/ + GFX/) gefunden." >&2; exit 1; }
+mkdir -p "$DIST/share/s25rttr/S2"
+ln -sfn "$GAMEDATA/DATA" "$DIST/share/s25rttr/S2/DATA"
+ln -sfn "$GAMEDATA/GFX"  "$DIST/share/s25rttr/S2/GFX"
+
+# First start: German UI, 1920x1080 fullscreen/windowed borderless, smooth 60 FPS & GUI scale for 6" 1080p OLED
+CFG="$BASE/home/.s25rttr/CONFIG.INI"
+if [ ! -f "$CFG" ]; then
+    cat > "$CFG" << 'EOF'
+[global]
+language = de
+smartCursor = 1
+debugMode = 0
+
+[video]
+fullscreen = 1
+fullscreen_width = 1920
+fullscreen_height = 1080
+windowed_width = 1920
+windowed_height = 1080
+vsync = 1
+framerate = 60
+gui_scale = 150
+
+[sound]
+musik = 1
+musik_volume = 180
+effekte = 1
+effekte_volume = 210
+EOF
+fi
+
+python3 "$HERE/../thor_rts_pad.py" --profile settlers2 &
+PAD=$!
+cleanup() {
+    trap - TERM INT EXIT
+    kill -TERM "$PAD" 2>/dev/null || true
+}
+trap cleanup TERM INT EXIT
+
+export HOME="$BASE/home"
+export LD_LIBRARY_PATH="$DIST/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export SDL_VIDEO_MINIMIZE_ON_FOCUS_LOSS=0
+cd "$DIST/bin"
+./s25client
+cleanup

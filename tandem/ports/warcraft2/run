@@ -1,0 +1,46 @@
+#!/bin/bash
+# run: starts Warcraft II (Tides of Darkness + Beyond the Dark Portal) natively via Wargus / Stratagus on AYN Thor.
+set -eu
+HERE="$(cd "$(dirname "$0")" && pwd)"
+BASE="$HERE/data"
+DIST="$HERE/dist"
+mkdir -p "$BASE/user" "$BASE/merged"
+
+find_wc2() {
+    for d in "${WC2_DATA:-}" "$(cat "$BASE/data-path" 2>/dev/null || true)" \
+             "/run/media/$USER/THOR/Games/Ports/warcraft2" "$HOME/Games/Ports/warcraft2" "$HERE/gamedata"; do
+        if [ -n "$d" ] && [ -d "$d/graphics" ]; then
+            echo "$d" > "$BASE/data-path"
+            printf '%s' "$d"
+            return 0
+        fi
+    done
+    return 1
+}
+
+GAMEDATA="$(find_wc2)" || { echo "Warcraft II: keine extrahierten Wargus-Daten gefunden." >&2; exit 1; }
+
+# Merge Wargus Lua scripts/campaigns/shaders with extracted Warcraft II graphics/sounds/music/videos
+cp -as "$DIST/share/games/stratagus/wargus/." "$BASE/merged/" 2>/dev/null || cp -rn "$DIST/share/games/stratagus/wargus/." "$BASE/merged/"
+for item in "$GAMEDATA"/*; do
+    b="$(basename "$item")"
+    if [ -d "$item" ] && [ -d "$BASE/merged/$b" ]; then
+        cp -asf "$item/." "$BASE/merged/$b/" 2>/dev/null || cp -rf "$item/." "$BASE/merged/$b/"
+    else
+        ln -sfn "$item" "$BASE/merged/$b"
+    fi
+done
+
+python3 "$HERE/../thor_rts_pad.py" --profile warcraft2 &
+PAD=$!
+cleanup() {
+    trap - TERM INT EXIT
+    kill -TERM "$PAD" 2>/dev/null || true
+}
+trap cleanup TERM INT EXIT
+
+export LD_LIBRARY_PATH="$DIST/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export SDL_VIDEO_MINIMIZE_ON_FOCUS_LOSS=0
+cd "$DIST"
+./stratagus -d "$BASE/merged" -u "$BASE/user" -F -v 1920x1080
+cleanup

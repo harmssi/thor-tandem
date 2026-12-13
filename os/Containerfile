@@ -1,6 +1,6 @@
-# Toravo Tandem OS 2.0 — Independent, debloated bootc image for the AYN Thor (ARM64)
+# Toravo Tandem OS 2.1 — Independent, debloated bootc image for the AYN Thor (ARM64)
 # Pinned to the verified stable ArmadaOS 20261109.dfed5d6 digest (zero upstream breakage),
-# enriched with patched 7.2.6 DisplayPort HBR3 / USB-C / s2idle kernel & Toravo Tandem 2.0.
+# enriched with patched 7.2.6 DisplayPort HBR3 / USB-C / s2idle kernel & Toravo Tandem 2.1.
 ARG BASE_IMAGE=ghcr.io/armada-os/armada@sha256:0f0c990818303ae621c7bcbd10979409aa1143a12e2457f3c0c0452652d35d73
 FROM scratch AS toravo-ctx
 COPY tandem/ /tandem/
@@ -9,8 +9,8 @@ COPY os/ /os/
 FROM ${BASE_IMAGE}
 
 LABEL org.opencontainers.image.title="Toravo Tandem OS" \
-      org.opencontainers.image.version="2.0.0" \
-      org.opencontainers.image.description="Dual-screen OLED gaming OS for AYN Thor with patched SM8550 DP/s2idle kernel & Toravo Tandem 2.0" \
+      org.opencontainers.image.version="2.1.0" \
+      org.opencontainers.image.description="Dual-screen OLED gaming OS for AYN Thor with patched SM8550 DP/s2idle kernel & Toravo Tandem 2.1" \
       org.opencontainers.image.source="https://github.com/harmssi/thor-tandem"
 
 # Single RUN step with bind mount adds only 1 OSTree/OCI layer on top of chunkah's 128-layer base
@@ -59,10 +59,12 @@ RUN --mount=type=bind,from=toravo-ctx,source=/,target=/ctx \
         fi; \
     fi; \
     ln -sf /dev/null /etc/systemd/user/armada-bottom-screen.service; \
+    mkdir -p /etc/systemd/user/armada-steam-default-session.service.d; \
+    printf '[Unit]\nConditionPathExists=!%%h/.config/tandem/own-session\n' > /etc/systemd/user/armada-steam-default-session.service.d/toravo-own-session.conf; \
     printf '[zram0]\ncompression-algorithm = lz4\n' > /usr/lib/systemd/zram-generator.conf.d/99-toravo-lz4.conf; \
     printf '{\n  "games": {},\n  "global": {\n    "cores": "big",\n    "fexProfile": "fast",\n    "gamescopeCores": "little",\n    "nice": -10,\n    "scheduler": "lavd",\n    "turnipDriver": "winnative"\n  }\n}\n' > /etc/armada/game-tweaks.json; \
     printf '[Desktop Entry]\nType=Application\nName=KUnifiedPush\nHidden=true\n' > /etc/xdg/autostart/org.kde.kunifiedpush-distributor.desktop; \
-    sed -i 's/^PRETTY_NAME=.*/PRETTY_NAME="Toravo Tandem OS 2.0 (AYN Thor)"/' /usr/lib/os-release || true; \
+    sed -i 's/^PRETTY_NAME=.*/PRETTY_NAME="Toravo Tandem OS 2.1 (AYN Thor)"/' /usr/lib/os-release || true; \
     chmod 755 /usr/libexec/toravo-tandem-firstboot /usr/libexec/toravo-hw-ready \
               /usr/lib/systemd/system-sleep/30-toravo-suspend-guard \
               /usr/share/toravo-tandem/tandem-launch \

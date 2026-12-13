@@ -153,7 +153,10 @@ SYSTEM_LIBRETRO_CORE = {
     'sega32x': 'picodrive',
     'pcengine': 'mednafen_pce_fast',
     'pcenginecd': 'mednafen_pce_fast',
-    'neogeo': 'fbneo',
+    'neogeo': 'geolith',
+    'mame': 'mame2003_plus',
+    'c64': 'vice_x64sc',
+    'macintosh': 'minivmac',
     'arcade': 'fbneo',
     'fbneo': 'fbneo',
     'cps1': 'fbneo',
@@ -575,21 +578,67 @@ def update_flatpaks():
     return {'ok': True, 'updated': updated, 'text': 'Flatpak-Pakete aktualisiert.' if updated else 'Alle Flatpak-Emulatoren sind aktuell.'}
 
 
-def sync_retroarch_cores(owned_systems, home=None, opener=None):
-    """Ensure every ROM system folder with games has its preferred Libretro ARM64 core installed."""
+def _core_target_path(cores_dir, core):
+    """Resolve the actual binary to write for `core`: if `<core>_real_libretro.so` exists alongside a custom tap wrapper
+    `<core>_libretro.so` (e.g. `gambatte_libretro.so` -> `gambatte_real_libretro.so` for `pokemon_jp`), update the `_real`
+    core so the framebuffer tap wrapper is never overwritten."""
+    real_so = cores_dir / f'{core}_real_libretro.so'
+    wrap_so = cores_dir / f'{core}_libretro.so'
+    if real_so.is_file() and wrap_so.is_file():
+        return real_so
+    return wrap_so
+
+
+def sync_retroarch_cores(owned_systems, home=None, opener=None, refresh_days=7):
+    """Ensure every ROM system folder with games has its preferred Libretro ARM64 core installed, and refresh installed
+    Libretro cores older than `refresh_days` from the official buildbot while preserving any `*_real_libretro.so` tap wrappers."""
     h = Path(home) if home else HOME
     cores_dir = h / '.var/app/org.libretro.RetroArch/config/retroarch/cores'
     if not cores_dir.parent.is_dir():
         return []
     cores_dir.mkdir(parents=True, exist_ok=True)
-    needed = sorted({SYSTEM_LIBRETRO_CORE[s] for s in (owned_systems or ()) if s in SYSTEM_LIBRETRO_CORE})
-    installed_now = []
-    for core in needed:
-        so_file = cores_dir / f'{core}_libretro.so'
-        if so_file.is_file():
-            continue
+    needed = {SYSTEM_LIBRETRO_CORE[s] for s in (owned_systems or ()) if s in SYSTEM_LIBRETRO_CORE}
+    existing = set()
+    for so in cores_dir.glob('*_libretro.so'):
+        stem = so.name[:-len('_libretro.so')]
+        if stem.endswith('_real'):
+            stem = stem[:-len('_real')]
+        if stem:
+            existing.add(stem)
+
+    st = load_state()
+    core_meta = st.setdefault('libretro_cores', {})
+    now = time.time()
+    max_age = max(0.0, float(refresh_days)) * 86400.0
+    open_fn = opener or urllib.request.urlopen
+    changed_now = []
+
+    for core in sorted(needed | existing):
+        target_so = _core_target_path(cores_dir, core)
+        is_installed = target_so.is_file()
+        rec = dict(core_meta.get(core) or {})
+        if is_installed and max_age > 0:
+            last_chk = float(rec.get('checked_at') or target_so.stat().st_mtime)
+            if (now - last_chk) < max_age:
+                continue
+
+        zip_url = f'{LIBRETRO_BUILDBOT}/{core}_libretro.so.zip'
+        remote_sig = ''
+        if is_installed:
+            try:
+                hreq = urllib.request.Request(zip_url, method='HEAD', headers={'User-Agent': UA})
+                with open_fn(hreq, timeout=15) as hr:
+                    hdrs = hr.headers
+                    remote_sig = f'{hdrs.get("ETag", "")}|{hdrs.get("Last-Modified", "")}|{hdrs.get("Content-Length", "")}'
+                if remote_sig and remote_sig != '||' and rec.get('remote_sig') == remote_sig:
+                    rec['checked_at'] = int(now)
+                    core_meta[core] = rec
+                    continue
+            except Exception:
+                pass
+
         try:
-            raw_zip = _http_bytes(f'{LIBRETRO_BUILDBOT}/{core}_libretro.so.zip', opener=opener, timeout=60, max_bytes=60 << 20)
+            raw_zip = _http_bytes(zip_url, opener=opener, timeout=60, max_bytes=90 << 20)
             with zipfile.ZipFile(io.BytesIO(raw_zip)) as zf:
                 member = next((m for m in zf.namelist() if m.endswith('.so')), None)
                 if not member:
@@ -597,14 +646,29 @@ def sync_retroarch_cores(owned_systems, home=None, opener=None):
                 data = zf.read(member)
                 if data[:4] != b'\x7fELF':
                     continue
-                tmp = cores_dir / f'.part-{core}.so'
+                new_sha = hashlib.sha256(data).hexdigest()
+                old_sha = sha256_file(target_so) if is_installed else ''
+                rec['checked_at'] = int(now)
+                if remote_sig:
+                    rec['remote_sig'] = remote_sig
+                if is_installed and old_sha == new_sha:
+                    rec['sha256'] = new_sha
+                    core_meta[core] = rec
+                    continue
+                if is_installed:
+                    shutil.copy2(target_so, target_so.with_name(target_so.name + '.prev'))
+                tmp = cores_dir / f'.part-{target_so.name}'
                 tmp.write_bytes(data)
                 os.chmod(tmp, 0o755)
-                os.replace(tmp, so_file)
-                installed_now.append(core)
+                os.replace(tmp, target_so)
+                rec.update(sha256=new_sha, updated_at=int(now))
+                core_meta[core] = rec
+                changed_now.append(core)
         except Exception:
             continue
-    return installed_now
+
+    save_state(st)
+    return changed_now
 
 
 # ---- Automatic Game Companion Discovery, Installation & Updates --------------------------------------------------------

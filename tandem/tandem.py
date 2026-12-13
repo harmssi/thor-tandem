@@ -86,7 +86,7 @@ SYSTEMS = {
     'pcengine': ('PC Engine', 25, 'pce chd cue zip 7z', [('RetroArch', ra('mednafen_pce_fast', 'mednafen_pce'))]),
     'pcenginecd': ('PC Engine CD', 28, 'chd cue ccd m3u pce', [('RetroArch', ra('mednafen_pce_fast', 'mednafen_pce'))]),
     'supergrafx': ('SuperGrafx', 32, 'sgx pce zip 7z', [('RetroArch', ra('mednafen_supergrafx', 'mednafen_pce_fast'))]),
-    'neogeo': ('Neo Geo', 42, 'zip 7z', [('RetroArch', ra('fbneo', 'mame2003_plus'))]),
+    'neogeo': ('Neo Geo', 42, 'neo zip 7z', [('RetroArch', ra('geolith', 'fbneo', 'mame2003_plus'))]),
     'neogeocd': ('Neo Geo CD', 44, 'chd cue iso m3u', [('RetroArch', ra('neocd', 'fbneo'))]),
     'ngp': ('Neo Geo Pocket', 180, 'ngp zip 7z', [('RetroArch', ra('mednafen_ngp'))]),
     'ngpc': ('Neo Geo Pocket Color', 185, 'ngc ngp zip 7z', [('RetroArch', ra('mednafen_ngp'))]),
@@ -119,6 +119,7 @@ SYSTEMS = {
     'c64': ('Commodore 64', 212, 'd64 t64 prg crt tap zip', [('RetroArch', ra('vice_x64sc', 'vice_x64'))]),
     'zxspectrum': ('ZX Spectrum', 340, 'tzx tap z80 sna zip', [('RetroArch', ra('fuse'))]),
     'amstradcpc': ('Amstrad CPC', 115, 'dsk sna cpr zip', [('RetroArch', ra('cap32', 'crocods'))]),
+    'macintosh': ('Macintosh', 210, 'dsk vhd hfv img zip cmd', [('RetroArch', ra('minivmac'))]),
     'dos': ('MS-DOS', 60, 'dosz zip exe com bat conf', [('RetroArch', ra('dosbox_pure'))]),
     'scummvm': ('ScummVM', 142, 'scummvm svm', [('ScummVM', fp('org.scummvm.ScummVM')), ('RetroArch', ra('scummvm'))]),
     'doom': ('DOOM', 0, 'wad iwad pwad', [('RetroArch', ra('prboom'))]),
@@ -136,11 +137,17 @@ PORTS = {'halflife': ('Half-Life', 'halflife', 'valve', 'hev'), 'opfor': ('Half-
          'ra2': ('Red Alert 2', 'ra2', 'ra2', 'ra2'), 'ra2yr': ("Red Alert 2: Yuri's Revenge", 'ra2', 'yr', 'ra2'),
          'cnc': ('Command & Conquer', 'cnc', 'td', 'cnc'), 'cncra': ('Command & Conquer: Red Alert', 'cnc', 'ra', 'cnc'),
          'homm3': ('Heroes of Might and Magic III', 'homm3', '', 'homm3'), 'kknd2': ('KKnD 2: Krossfire', 'kknd2', '', 'kknd2'),
-         'd2': ('Diablo II', 'd2', '', 'd2')}
+         'd2': ('Diablo II', 'd2', '', 'd2'),
+         'settlers2': ('Die Siedler II: Gold Edition', 'settlers2', '', 'mister_decks'),
+         'homm2': ('Heroes of Might and Magic II: Gold', 'homm2', '', 'mister_decks'),
+         'warcraft2': ('Warcraft II: Tides of Darkness', 'warcraft2', '', 'mister_decks'),
+         'darkforces': ('Star Wars: Dark Forces', 'darkforces', '', 'mister_decks'),
+         'blood': ('Blood: One Unit Whole Blood', 'raze', 'blood', 'mister_decks'),
+         'duke3d': ('Duke Nukem 3D: Atomic Edition', 'raze', 'duke3d', 'mister_decks')}
 # The Steam release each port's data comes from: its artwork in Steam's library cache gives the port its tile.
 PORT_ART = {'halflife': 70, 'opfor': 50, 'bshift': 130, 'aok': 221380, 'ra2': 2229850, 'ra2yr': 2229850, 'cnc': 2229830, 'cncra': 2229840,  # the 1995/96 originals (C&C Ultimate Collection), not the Remastered
            
-            'homm3': 297000, 'kknd2': 1292180}
+            'homm3': 297000, 'kknd2': 1292180, 'darkforces': 32400, 'blood': 1010750, 'duke3d': 434050}
 # Where a port's game listens for its deck (ports/tandem_deck.h, see README "Deck-Socket"); one game runs at a time.
 DECK_SOCKET = Path(os.environ.get('XDG_RUNTIME_DIR') or STATE) / 'tandem-deck.sock'
 # Apps offered in the Apps tab when installed: (label, kind, target, args)
@@ -466,7 +473,8 @@ LIBRETRO = {'gb': 'Nintendo - Game Boy', 'gbc': 'Nintendo - Game Boy Color', 'gb
 
 SYS_ALIASES = {'sfc': ['snes'], 'snes': ['sfc'], 'famicom': ['nes'], 'nes': ['famicom'],
                'megadrive': ['genesis'], 'genesis': ['megadrive'], 'n3ds': ['3ds'], 'gc': ['gamecube'],
-               'psx': ['ps1'], 'port': ['windows', 'pc'], 'fba': ['fbneo', 'arcade'],
+               'psx': ['ps1'], 'port': ['windows', 'pc'], 'macintosh': ['apple2', 'dos'],
+               'neogeo': ['arcade', 'fbneo'], 'fba': ['fbneo', 'arcade'],
                'cps': ['arcade', 'fbneo'], 'cps1': ['arcade', 'fbneo'], 'cps2': ['arcade', 'fbneo'], 'cps3': ['arcade', 'fbneo']}
 
 
@@ -475,7 +483,10 @@ def _box_candidates(stem):
     plus base-game fallback for ROM hacks like 'Secret of Mana Plus Romhack' or 'Super Mario Arcade')."""
     clean_n = lambda s: re.sub(r'[&*/:`<>?\\|"]', '_', s)
     out = [clean_n(stem)]
-    s2 = re.sub(r'\s*(\((?:Rev\s*[\w.]+|v[\d.]+|Uncensored|Enhanced|Beta|Proto)\)|\[[^\]]*\])+\s*$', '', stem, flags=re.I).strip()
+    stem_nomod = re.sub(r'\s*\(Modul\)|\s*\[[0-9A-Za-z-]{4,12}\]\s*$', '', stem, flags=re.I).strip()
+    if stem_nomod and clean_n(stem_nomod) not in out:
+        out.append(clean_n(stem_nomod))
+    s2 = re.sub(r'\s*(\((?:Rev\s*[\w.]+|v[\d.]+|Uncensored|Enhanced|Beta|Proto|Modul)\)|\[[^\]]*\])+\s*$', '', stem_nomod, flags=re.I).strip()
     if s2 and clean_n(s2) not in out: out.append(clean_n(s2))
     s3 = re.sub(r'\s*\([A-Z][a-z](?:,[A-Z][a-z])+\)', '', s2).strip()
     if s3 and clean_n(s3) not in out: out.append(clean_n(s3))
@@ -646,6 +657,14 @@ def _find_switch_box(keys):
 _LAST_ROOTS = []
 
 
+MAME_NON_GAMES = frozenset({
+    'acpsx', 'aes', 'bubsys', 'coh1000t', 'coh1002m', 'cps1mult', 'cpzn1', 'cpzn2', 'cvs',
+    'decocass', 'konamigv', 'konamigx', 'megaplay', 'megatech', 'menu', 'midssio', 'namco50',
+    'namco51', 'namco52', 'namco54', 'namco62', 'neogeo', 'ngp', 'nss', 'pgm', 'playch10',
+    'qsound', 'qsound_hle', 'skns', 'stvbios', 'sys573', 'taitofx1', 'tps', 'ym2608', 'zn1', 'zn2',
+})
+
+
 class Library:
     def __init__(self, roots, steam):
         global _LAST_ROOTS
@@ -717,12 +736,17 @@ class Library:
     def _system_art(self, system):
         """Platform artwork of a Cocoon theme on the card (assets/smart_folders/<pack>/smart_folders/by_platform/<system>/)."""
         names = [system] + SYS_ALIASES.get(system, [])
+        merged = {}
         for root in self.roots:
             for name in names:
                 for folder in sorted(glob.glob(str(Path(root).parent / f'Cocoon/assets/smart_folders/*/smart_folders/by_platform/{name}'))):
-                    art = {kind: str(Path(folder) / f'{kind}.png') for kind in ('icon', 'hero', 'logo') if (Path(folder) / f'{kind}.png').is_file()}
-                    if art: return art
-        return {}
+                    for kind in ('icon', 'hero', 'logo'):
+                        fp = Path(folder) / f'{kind}.png'
+                        if kind not in merged and fp.is_file():
+                            merged[kind] = str(fp)
+                    if len(merged) == 3:
+                        return merged
+        return merged
 
     def _overlay_art(self, system):
         """Platform tile frame (mask.png + overlay.png) of a Cocoon icon-overlay pack on the card."""
@@ -734,11 +758,13 @@ class Library:
                     if mask.is_file() and over.is_file(): return {'mask': str(mask), 'overlay': str(over)}
         return {}
 
-    def _image(self, path):
+    def _image(self, path, store=None):
         if not path: return None
         try: stamp = os.path.getmtime(path)  # a replaced cover gets a new address: pages keep images for a day
         except OSError: stamp = 0
         token = ident(f'{path}:{stamp}') + Path(path).suffix.lower()
+        target = self.media if store is None else store
+        target[token] = path
         self.media[token] = path
         return 'media/' + token
 
@@ -791,7 +817,7 @@ class Library:
 
     def scan(self):
         games, media = {}, {}
-        self.media = media
+        img_reg = lambda p: self._image(p, media)
         for root in self.roots:
             for system, (name, hue, exts, _) in SYSTEMS.items():
                 folder = Path(root) / system
@@ -814,6 +840,8 @@ class Library:
                 for entry in entries:
                     path = Path(entry.path)
                     if path.suffix.lower() not in wanted or entry.name.lower() in m3u_discs: continue
+                    if (system in ('mame', 'neogeo') and path.stem.lower() in MAME_NON_GAMES) or (system == 'c64' and path.stem.lower() == 'empty'):
+                        continue
                     gid = ident(system, entry.name)
                     b_raw = box.get(path.stem)
                     if not b_raw and system == 'switch':
@@ -1002,7 +1030,11 @@ class Library:
             for gids in by_hash.values():
                 if len(gids) > 1:
                     for gid in gids: games[gid]['dup_cover'] = True
-        with self.lock: self.games = games
+        with self.lock:
+            merged_media = dict(self.media)
+            merged_media.update(media)
+            self.media = merged_media
+            self.games = games
         return games
 
     def payload(self, saved):
@@ -1227,7 +1259,8 @@ class Tandem:
         if game['s'] == 'steam': return 'Steam', ['steam', '-silent', f'steam://rungameid/{game.get("gameid") or game["appid"]}']  # no Steam window, only the game
         if game['s'] == 'port': return 'Port', [str(PORTS_DIR / PORTS[game['port']][1] / 'run'), PORTS[game['port']][2]]
         prefer = (self.saved.get('gameopt', {}).get(game['id']) or {}).get('emu')
-        if not prefer and game.get('s') in ('gb', 'gbc', 'gba', 'nds') and game.get('path') and companion.is_pokemon_rom(game['path']):
+        if (not prefer and game.get('s') in ('gb', 'gbc', 'gba', 'nds') and game.get('path')
+                and companion.is_pokemon_rom(game['path']) and not companion.is_pokemon_jp_rom(game['path'])):
             pd_cmd, _ = resolve('cmd', '.local/opt/pokedaisy/pokedaisy-run', ())
             if pd_cmd:
                 return 'PokeDaisy', [*pd_cmd, game['path']]
@@ -1334,6 +1367,7 @@ class Tandem:
             scale = opt.get('scale') if opt.get('scale') in SCALING_FILTERS else ('sgsr' if res_h else 'linear')
             low_lat = bool(cfg_now.get('low_latency', True)) and not bool(opt.get('vsync_strict'))
             is_dual = bool((game['s'] == 'wiiu') or (game['s'] == 'nds' and label == 'melonDS') or (game['s'] == 'n3ds' and label == 'Azahar'))
+            comp_key = companion.resolve_native_companion(game)
             with open(STATE / 'launch.log', 'ab') as log:  # the child keeps its own copy of the handle
                 log.write(f'\n== {time.strftime("%F %T")} {game["t"]}: {cmd}\n'.encode()); log.flush()
                 if not self.dry:
@@ -1362,7 +1396,7 @@ class Tandem:
                                'XDG_RUNTIME_DIR': os.environ.get('XDG_RUNTIME_DIR') or f'/run/user/{os.getuid()}',
                                'SDL_VIDEO_MINIMIZE_ON_FOCUS_LOSS': '0',
                                'DISABLE_GAMESCOPE_WSI': '1',
-                               'POCKET_DUAL_SCREEN': '1'}
+                               'POCKET_DUAL_SCREEN': '0' if comp_key == 'pokemon_jp' else '1'}
                     if label in ('BananaNative', 'PeanutsNative'):
                         env = {**os.environ, 'DISPLAY': os.environ.get('DISPLAY') or ':0',
                                'WAYLAND_DISPLAY': os.environ.get('WAYLAND_DISPLAY') or 'gamescope-0',
@@ -1413,6 +1447,7 @@ class Tandem:
                 fp_id = cmd[2] if len(cmd) >= 3 and Path(cmd[0]).name == 'flatpak' and cmd[1] == 'run' else None
                 comp_key = companion.resolve_native_companion(game)
                 is_direct = bool(game.get('direct'))
+                thor_translate.configure_for_game(game)
                 self.run = {'id': gid, 't': game['t'], 's': game['s'], 'emu': label, 'since': int(time.time()), 'hero': game.get('hero'),
                             'layout': game.get('layout'), 'appid': game.get('appid'), 'direct': is_direct, 'tid': game.get('tid'), 'keys': game.get('keys'),
                             'companion': comp_key,
@@ -1426,6 +1461,8 @@ class Tandem:
                 watch_appid = None if is_direct else game.get('appid')
                 if not self.dry:
                     telemetry.stop_all_bgm(suspend=True, dry=self.dry)
+                    if comp_key == 'pokemon_jp':
+                        self._start_pokemon_jp(game.get('path'))
                     threading.Thread(target=self.watch, args=(self.proc, gid, watch_appid), daemon=True).start()
                 if not self.dry and game['s'] not in ('app', 'term'):
                     self.moments.start(self, gid)
@@ -1658,7 +1695,38 @@ class Tandem:
                 time.sleep(2)
         self.finish(gid)
 
+    def _start_pokemon_jp(self, rom_path=None):
+        self._stop_pokemon_jp()
+        script = HERE / 'pokemon_jp/live.py'
+        if not script.is_file():
+            return
+        jp_env = {**os.environ, 'POKE_JP_ROM': str(rom_path or '')}
+        try:
+            self.jp_proc = subprocess.Popen(
+                [sys.executable, str(script)],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                stdin=subprocess.DEVNULL,
+                env=jp_env,
+            )
+        except OSError:
+            self.jp_proc = None
+
+    def _stop_pokemon_jp(self):
+        jp = getattr(self, 'jp_proc', None)
+        self.jp_proc = None
+        if jp is not None:
+            try:
+                jp.terminate()
+                jp.wait(timeout=1.5)
+            except Exception:
+                try:
+                    jp.kill()
+                except Exception:
+                    pass
+
     def finish(self, gid):
+        self._stop_pokemon_jp()
         with self.lock:
             if not self.run or self.run['id'] != gid: return
             extra = max(0, int(time.time() - SLEEP_STATE['since'])) if SLEEP_STATE['since'] else 0
@@ -1737,7 +1805,10 @@ class Tandem:
         if self.swkbd: self.finish_swkbd(ok=False)
         if not run: return {'ok': True}
         if not self.dry and run.get('s') not in ('app', 'term') and not run.get('paused'):
-            self.moments.snapshot_now(run['id'])
+            try:
+                self.moments.snapshot_now(run['id'])
+            except Exception:
+                pass
         if run.get('login'): yt_login(self, 'cancel')  # the sign-in window goes with the app
         run['quitting'] = True
         if self.dry or not proc:
@@ -3455,13 +3526,72 @@ def ra_call(name, **query):
 
 
 def ra_norm(title):
-    """'Legend of Zelda, The: The Minish Cap' and 'The Legend of Zelda - The Minish Cap' compare equal."""
-    title = re.sub(r'^(.*?), (The|A|An)\b', r'\2 \1', title)
-    return re.sub(r'[^a-z0-9]+', '', title.lower())
+    """'Legend of Zelda, The: The Minish Cap' and 'The Legend of Zelda - The Minish Cap (USA)' compare equal."""
+    t = re.sub(r'\s*[\(\[][^\)\]]*[\)\]]', ' ', str(title or ''))
+    t = re.sub(r'^(.*?), (The|A|An)\b', r'\2 \1', t)
+    n = re.sub(r'[^a-z0-9]+', '', t.lower())
+    aliases = {
+        'pocketmonstersaka': 'pokemonredversion',
+        'pocketmonstersmidori': 'pokemongreenversion',
+        'pocketmonstersao': 'pokemonblueversion',
+        'pocketmonsterspikachu': 'pokemonyellowversion',
+    }
+    return aliases.get(n, n)
+
+
+def ra_hardcore_state(home=None):
+    h = Path(home) if home else HOME
+    cfg = h / '.var/app/org.libretro.RetroArch/config/retroarch/retroarch.cfg'
+    if not cfg.is_file():
+        return False
+    return bool(re.search(r'^\s*cheevos_hardcore_mode_enable\s*=\s*"true"', cfg.read_text(errors='ignore'), re.M))
+
+
+def set_ra_hardcore(on, home=None):
+    h = Path(home) if home else HOME
+    cfg = h / '.var/app/org.libretro.RetroArch/config/retroarch/retroarch.cfg'
+    if not cfg.is_file():
+        return {'ok': False, 'hardcore': False}
+    val = 'true' if on else 'false'
+    txt = cfg.read_text(encoding='utf-8', errors='replace')
+    if re.search(r'^\s*cheevos_hardcore_mode_enable\s*=', txt, re.M):
+        txt = re.sub(r'^\s*cheevos_hardcore_mode_enable\s*=.*$', f'cheevos_hardcore_mode_enable = "{val}"', txt, count=1, flags=re.M)
+    else:
+        txt = txt.rstrip() + f'\ncheevos_hardcore_mode_enable = "{val}"\n'
+    tmp = cfg.with_suffix('.cfg.tmp')
+    tmp.write_text(txt, encoding='utf-8')
+    os.replace(tmp, cfg)
+    return {'ok': True, 'hardcore': bool(on)}
+
+
+def fetch_ra_badge_png(badge_name, locked=False):
+    b = re.sub(r'[^0-9a-zA-Z_-]', '', str(badge_name or ''))[:24]
+    if not b:
+        return None
+    suffix = '_lock' if locked else ''
+    cdir = Path(os.environ.get('XDG_CACHE_HOME', HOME / '.cache')) / 'tandem/ra_badges'
+    cfile = cdir / f'{b}{suffix}.png'
+    if cfile.is_file() and cfile.stat().st_size > 64:
+        return cfile.read_bytes()
+    import urllib.request
+    try:
+        req = urllib.request.Request(
+            f'https://media.retroachievements.org/Badge/{b}{suffix}.png',
+            headers={'User-Agent': 'Tandem/2.1 (AYN Thor)'},
+        )
+        with urllib.request.urlopen(req, timeout=8) as r:
+            raw = r.read(262144)
+        if raw[:8] == b'\x89PNG\r\n\x1a\n':
+            cdir.mkdir(parents=True, exist_ok=True)
+            cfile.write_bytes(raw)
+            return raw
+    except OSError:
+        pass
+    return None
 
 
 def achievements(game):
-    """Progress for one game: {'total', 'earned', 'points', 'list'} or {'note': why there is nothing to show}."""
+    """Progress for one game: {'total', 'earned', 'earned_hc', 'points', 'max_points', 'hardcore', 'list'} or {'note': ...}."""
     config = load_config()
     console = RA_CONSOLES.get(game.get('s'))
     if not config.get('ra_key') or not config.get('ra_user'): return {'note': 'RetroAchievements ist nicht eingerichtet (Einstellungen › Konten).'}
@@ -3478,12 +3608,30 @@ def achievements(game):
     if not progress or now - progress[0] > 120:
         data = ra_call('API_GetGameInfoAndUserProgress', g=game_id, u=config['ra_user'])
         if not isinstance(data, dict): return {'note': 'RetroAchievements ist gerade nicht erreichbar.'}
-        items = sorted((data.get('Achievements') or {}).values(), key=lambda a: (not a.get('DateEarned'), a.get('DisplayOrder') or 0))
-        result = {'total': len(items), 'earned': sum(1 for a in items if a.get('DateEarned')),
-                  'points': sum(int(a.get('Points') or 0) for a in items if a.get('DateEarned')),
-                  'list': [{'t': a.get('Title', ''), 'd': a.get('Description', ''), 'p': a.get('Points', 0), 'e': bool(a.get('DateEarned'))} for a in items[:80]]}
+        items = sorted((data.get('Achievements') or {}).values(), key=lambda a: (bool(a.get('DateEarned')), a.get('DisplayOrder') or 0))
+        # Keep unearned (next-achievable) first for easy pinning, or preserve DisplayOrder inside unearned/earned groups
+        result = {
+            'ra_id': game_id,
+            'game_title': str(data.get('Title') or game.get('t') or ''),
+            'total': len(items),
+            'earned': sum(1 for a in items if a.get('DateEarned')),
+            'earned_hc': sum(1 for a in items if a.get('DateEarnedHardcore')),
+            'points': sum(int(a.get('Points') or 0) for a in items if a.get('DateEarned')),
+            'max_points': sum(int(a.get('Points') or 0) for a in items),
+            'list': [{
+                't': a.get('Title', ''),
+                'd': a.get('Description', ''),
+                'p': int(a.get('Points') or 0),
+                'e': bool(a.get('DateEarned')),
+                'hc': bool(a.get('DateEarnedHardcore')),
+                'b': str(a.get('BadgeName') or ''),
+                'tp': str(a.get('Type') or ''),
+            } for a in items[:100]],
+        }
         progress = RA_CACHE[('game', game_id)] = (now, result)
-    return progress[1]
+    out = dict(progress[1])
+    out['hardcore'] = ra_hardcore_state()
+    return out
 
 
 # Switch games run 100 % natively via Peanuts Native & BananaNative (Eden emulator retired).
@@ -4384,17 +4532,28 @@ def handler(tandem):
                 q = (qs.get('q') or [''])[0]
                 gm = tandem.library.games.get(gid)
                 return self.send(200, companion.artwork_candidates(gm, q)) if gm else self.send(404, {'error': 'nicht gefunden'})
+            if path == '/api/ra_badge':
+                from urllib.parse import parse_qs
+                qs = parse_qs(urlparse(self.path).query)
+                bname = (qs.get('b') or [''])[0]
+                locked = (qs.get('lock') or ['0'])[0] == '1'
+                png = fetch_ra_badge_png(bname, locked=locked)
+                return self.reply(200, png, 'image/png') if png else self.send(404, {'error': 'kein Badge'})
             if path == '/api/achievements':
-                run = tandem.run and tandem.library.games.get(tandem.run['id'])
-                if not run:
+                from urllib.parse import parse_qs
+                qs = parse_qs(urlparse(self.path).query)
+                req_gid = (qs.get('id') or [''])[0]
+                gid_r = req_gid or (tandem.run and tandem.run['id']) or ''
+                gm = tandem.library.games.get(gid_r) if gid_r else None
+                if not gm:
                     return self.send(200, {'note': 'Es läuft kein Spiel.'})
-                ach_res = dict(achievements(run))
-                gid_r = tandem.run['id']
+                ach_res = dict(achievements(gm))
                 ach_res['pinned'] = list((tandem.saved.get('ach_pins') or {}).get(gid_r) or [])
-                for u_ach in thor_pro.TROPHIES.check_new_unlocks(gid_r, ach_res):
-                    if not tandem.dry:
-                        telemetry.play_sound('launch')
-                    tandem.publish('trophy', {'title': u_ach.get('t', ''), 'desc': u_ach.get('d', ''), 'points': u_ach.get('p', 0)})
+                if tandem.run and tandem.run.get('id') == gid_r:
+                    for u_ach in thor_pro.TROPHIES.check_new_unlocks(gid_r, ach_res):
+                        if not tandem.dry:
+                            telemetry.play_sound('launch')
+                        tandem.publish('trophy', {'title': u_ach.get('t', ''), 'desc': u_ach.get('d', ''), 'points': u_ach.get('p', 0)})
                 return self.send(200, ach_res)
             if path == '/api/airplay':
                 return self.send(200, thor_pro.AIRPLAY.status())
@@ -4461,6 +4620,9 @@ def handler(tandem):
                                        'frames': [t for t in toks if t], 'fps': st_p.get('fps', 4)})
             if path == '/api/portmaster':
                 return self.send(200, thor_v2.scan_portmaster_candidates(tandem.library.roots, HOME))
+            if path == '/api/modul':
+                from modul_thor import modul as _modul_thor
+                return self.send(200, _modul_thor.status())
             if path == '/api/dock_cockpit':
                 return self.send(200, thor_v2.dock_cockpit_status(telemetry))
             if path == '/api/timemachine':
@@ -4662,6 +4824,8 @@ def handler(tandem):
                         del pins[3:]
                     tandem.save()
                 return self.send(200, {'ok': True, 'pinned': list(pins)})
+            if path == '/api/ra_hardcore':
+                return self.send(200, set_ra_hardcore(bool(data.get('on'))))
             if path == '/api/voice':
                 act = str(data.get('action') or 'status')
                 gid = str(data.get('id') or (tandem.run or {}).get('id', ''))
@@ -4879,6 +5043,8 @@ def handler(tandem):
                     ))
                 if act == 'crop':
                     return self.send(200, thor_translate.set_game_crop(gid, str(data.get('region') or 'full'), data.get('box')))
+                if act == 'jrpg':
+                    return self.send(200, thor_translate.apply_jrpg_preset(gid, str(data.get('region') or 'bottom')))
                 if act == 'word':
                     return self.send(200, thor_translate.lookup_word(data.get('word', ''), gid))
                 if act == 'speak':
@@ -5701,6 +5867,11 @@ def main():
         if init_dsp in telemetry.SPEAKER_DSP_MODES and init_dsp != 'off':
             threading.Thread(target=telemetry.apply_speaker_dsp, args=(init_dsp,), daemon=True).start()
         threading.Thread(target=sync_era_bgm_for, args=(tandem,), daemon=True).start()
+        try:
+            from modul_thor import modul as _modul_thor
+            _modul_thor.start_watcher(tandem, home=HOME)
+        except Exception:
+            pass
     if not args.dry_run: threading.Thread(target=hide_steam, args=(tandem,), daemon=True).start()
     new_pin()
     if not args.dry_run: kill_stale()

@@ -118,6 +118,14 @@ class TranslatorView:
         self.w.update()
         self._post({'action': 'options', 'src': nxt})
 
+    def activate_jrpg_preset(self):
+        self.w.haptic()
+        self.cropping = False
+        self.st['src'] = 'ja'
+        self.st['region'] = 'bottom'
+        self.w.update()
+        self._post({'action': 'jrpg', 'region': 'bottom'}, then=lambda r: (self._on_state(r), self.capture_now()))
+
     def set_region(self, reg):
         self.w.haptic()
         self.cropping = False
@@ -238,30 +246,38 @@ class TranslatorView:
         w.hit(b_pk, lambda: (w.haptic(), setattr(self, 'show_packs', True), w.update()), name='tr:packs')
         y += 6.0 * u
 
-        # ---- Row 2: Capture Region & Source Language ----
+        # ---- Row 2: Capture Region, 1-Tap JRPG Preset & Source Language ----
         reg = st.get('region') or 'full'
-        reg_opts = (('full', 'Vollbild'), ('bottom', 'Dialog unten'), ('top', 'Dialog oben'))
+        reg_opts = (('full', 'Vollbild', 13.6 * u), ('bottom', 'Dialog unten', 15.4 * u), ('top', 'Dialog oben', 14.8 * u))
         rx = x0
-        for rid, rlbl in reg_opts:
-            rw = 16.8 * u
+        gap_r2 = 0.65 * u
+        for rid, rlbl, rw in reg_opts:
             rr = QRectF(rx, y, rw, 4.3 * u)
             on = (reg == rid)
             w.capsule(p, rr, ui.RAISED if on else ui.PANEL, ui.FOCUS if on else ui.LINE)
-            w.text(p, rlbl, rr.x(), rr.y(), ('u', 1.6, 700 if on else 500), ui.FOCUS if on else ui.MUTED, rw, 1, 4.3 / 1.6)
+            w.text(p, rlbl, rr.x(), rr.y(), ('u', 1.54, 700 if on else 500), ui.FOCUS if on else ui.MUTED, rw, 1, 4.3 / 1.54)
             w.hit(rr, lambda rid=rid: self.set_region(rid), name='treg:' + rid)
-            rx += rw + .8 * u
+            rx += rw + gap_r2
 
-        rcrop = QRectF(rx, y, 20.2 * u, 4.3 * u)
+        rcrop = QRectF(rx, y, 15.2 * u, 4.3 * u)
         on_custom = (reg == 'custom')
         w.capsule(p, rcrop, ui.RAISED if on_custom else ui.PANEL, ui.FOCUS if on_custom else ui.LINE)
-        w.text(p, '⊞ Eigener Rahmen', rcrop.x(), rcrop.y(), ('u', 1.6, 700 if on_custom else 600),
-               ui.FOCUS if on_custom else ui.TEXT, rcrop.width(), 1, 4.3 / 1.6)
+        w.text(p, '⊞ Rahmen', rcrop.x(), rcrop.y(), ('u', 1.54, 700 if on_custom else 600),
+               ui.FOCUS if on_custom else ui.TEXT, rcrop.width(), 1, 4.3 / 1.54)
         w.hit(rcrop, self.open_crop_editor, name='treg:custom')
+        rx = rcrop.right() + gap_r2
+
+        jrpg_on = ((st.get('src') == 'ja') and reg in ('bottom', 'top'))
+        rjrpg = QRectF(rx, y, 17.4 * u, 4.3 * u)
+        w.capsule(p, rjrpg, ui.faded(ui.LIVE, .20) if jrpg_on else ui.PANEL, ui.LIVE if jrpg_on else ui.LINE)
+        w.text(p, '🎮 JRPG JA→DE', rjrpg.x(), rjrpg.y(), ('u', 1.52, 700 if jrpg_on else 600),
+               ui.LIVE if jrpg_on else ui.TEXT, rjrpg.width(), 1, 4.3 / 1.52)
+        w.hit(rjrpg, self.activate_jrpg_preset, name='tr:jrpg')
 
         src_lbl = dict(SRC_CYCLE).get(st.get('src') or 'auto', 'Auto')
-        rsrc = QRectF(rcrop.right() + .8 * u, y, max(12 * u, x0 + cw - rcrop.right() - .8 * u), 4.3 * u)
+        rsrc = QRectF(rjrpg.right() + gap_r2, y, max(12 * u, x0 + cw - rjrpg.right() - gap_r2), 4.3 * u)
         w.capsule(p, rsrc, ui.PANEL, ui.LINE)
-        w.text(p, f'Quelle: {src_lbl} → DE', rsrc.x(), rsrc.y(), ('u', 1.58, 600), ui.TEXT, rsrc.width(), 1, 4.3 / 1.58)
+        w.text(p, f'Quelle: {src_lbl} → DE', rsrc.x(), rsrc.y(), ('u', 1.52, 600), ui.TEXT, rsrc.width(), 1, 4.3 / 1.52)
         w.hit(rsrc, self.cycle_src, name='tr:src')
         y += 5.4 * u
 
@@ -333,7 +349,7 @@ class TranslatorView:
                     cr = QRectF(wx, wy, tw_chip, row_h)
                     on_w = (tok.lower() == sel_w)
                     w.capsule(p, cr, ui.RAISED if on_w else ui.PANEL, ui.FOCUS if on_w else ui.LINE)
-                    w.text(p, tok, cr.x(), cr.y(), ('u', 1.62, 600), ui.FOCUS if on_w else ui.TEXT, tw_chip, 1, row_h / 1.62)
+                    w.text(p, tok, cr.x(), cr.y(), ('u', 1.62, 600), ui.FOCUS if on_w else ui.TEXT, tw_chip, 1, row_h / (1.62 * u))
                     w.hit(cr, lambda tok=tok: (w.haptic(), self._post({'action': 'word', 'word': tok})), name='tword:' + tok)
                     wx += tw_chip + .7 * u
                 cy = wy + row_h + 1.2 * u
@@ -351,6 +367,23 @@ class TranslatorView:
                 for mln in w_lines:
                     wy2 += w.text(p, mln, x0 + 1.8 * u, wy2, ('u', 1.68, 400), ui.MUTED, cw - 3.6 * u, lh=1.3)
                 cy += wh + 1.4 * u
+
+            # Japanese JRPG Particle & Verb-Ending Helper Card
+            grammar = cur.get('grammar') or []
+            if grammar:
+                gh = 3.6 * u + len(grammar) * 2.65 * u + 0.8 * u
+                gr_box = QRectF(x0, cy, cw, gh)
+                w.box(p, gr_box, 1.5 * u, ui.PANEL, ui.faded(ui.LIVE, .45))
+                w.text(p, '🇯🇵 JRPG-GRAMMATIK & PARTIKEL-HILFE', x0 + 1.8 * u, cy + 1.0 * u,
+                       ('u', 1.32, 700, .09), ui.LIVE, cw - 3.6 * u)
+                gy = cy + 3.35 * u
+                for g_it in grammar[:5]:
+                    if isinstance(g_it, (list, tuple)) and len(g_it) >= 3:
+                        g_found, g_title, g_expl = g_it[0], g_it[1], g_it[2]
+                        badge_t = f'{g_title}' if g_found == g_title else f'{g_title} ({g_found})'
+                        w.text(p, f'•  {badge_t}:  {g_expl}', x0 + 1.8 * u, gy, ('u', 1.62, 500), ui.TEXT, cw - 3.6 * u)
+                        gy += 2.65 * u
+                cy += gh + 1.3 * u
 
             # Dialogue History Log
             hist = [h for h in (st.get('history') or []) if h.get('source') != cur.get('source')]

@@ -1,0 +1,54 @@
+#!/bin/bash
+# run: starts Blood ($1=blood) or Duke Nukem 3D ($1=duke3d) natively via Raze 1.11.0 on AYN Thor.
+set -eu
+MODE="${1:-blood}"
+HERE="$(cd "$(dirname "$0")" && pwd)"
+BASE="$HERE/data/$MODE"
+DIST="$HERE/dist"
+mkdir -p "$BASE/config" "$BASE/saves"
+
+find_dir() {
+    local sub="$1" marker="$2"
+    for d in "/run/media/$USER/THOR/Games/Ports/$sub" "$HOME/Games/Ports/$sub" "$HERE/gamedata/$sub"; do
+        if [ -f "$d/$marker" ] || [ -f "$d/$(echo "$marker" | tr A-Z a-z)" ]; then
+            printf '%s' "$d"
+            return 0
+        fi
+    done
+    return 1
+}
+
+CFG="$BASE/config/raze.ini"
+if [ ! -f "$CFG" ]; then
+    cat > "$CFG" << 'EOF'
+[GlobalSettings]
+vid_fullscreen=true
+vid_defwidth=1920
+vid_defheight=1080
+vid_preferbackend=0
+vid_vsync=true
+use_joystick=true
+snd_backend=openal
+EOF
+fi
+
+python3 "$HERE/../thor_rts_pad.py" --profile bridge &
+PAD=$!
+cleanup() {
+    trap - TERM INT EXIT
+    kill -TERM "$PAD" 2>/dev/null || true
+}
+trap cleanup TERM INT EXIT
+
+export LD_LIBRARY_PATH="$DIST:$DIST/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export SDL_VIDEO_MINIMIZE_ON_FOCUS_LOSS=0
+cd "$DIST"
+
+if [ "$MODE" = "duke3d" ]; then
+    GAMEDATA="$(find_dir duke3d DUKE3D.GRP)" || { echo "Duke Nukem 3D: DUKE3D.GRP nicht gefunden." >&2; cleanup; exit 1; }
+    ./raze -config "$CFG" -savedir "$BASE/saves" -j "$GAMEDATA" -iwad DUKE3D.GRP
+else
+    GAMEDATA="$(find_dir blood BLOOD.INI)" || { echo "Blood: BLOOD.INI nicht gefunden." >&2; cleanup; exit 1; }
+    ./raze -config "$CFG" -savedir "$BASE/saves" -j "$GAMEDATA" -file BLOOD.INI
+fi
+cleanup

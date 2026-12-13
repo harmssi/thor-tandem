@@ -1,0 +1,57 @@
+#!/bin/bash
+# run: starts Heroes of Might and Magic II: Gold Edition natively via fheroes2 1.1.18 on AYN Thor.
+set -eu
+HERE="$(cd "$(dirname "$0")" && pwd)"
+BASE="$HERE/data"
+DIST="$HERE/dist"
+mkdir -p "$BASE/xdg_data/fheroes2" "$BASE/xdg_config/fheroes2"
+
+find_h2() {
+    for d in "${HOMM2_DATA:-}" "$(cat "$BASE/data-path" 2>/dev/null || true)" \
+             "/run/media/$USER/THOR/Games/Ports/homm2" "$HOME/Games/Ports/homm2" "$HERE/gamedata"; do
+        if [ -n "$d" ] && [ -d "$d/data" ] && [ -d "$d/maps" ]; then
+            echo "$d" > "$BASE/data-path"
+            printf '%s' "$d"
+            return 0
+        fi
+    done
+    return 1
+}
+
+GAMEDATA="$(find_h2)" || { echo "Heroes II: keine Spieldaten gefunden." >&2; exit 1; }
+for sub in data maps music anim; do
+    [ -d "$GAMEDATA/$sub" ] && ln -sfn "$GAMEDATA/$sub" "$BASE/xdg_data/fheroes2/$sub"
+done
+ln -sfn "$DIST/files" "$BASE/xdg_data/fheroes2/files"
+mkdir -p "$BASE/saves"
+ln -sfn "$BASE/saves" "$BASE/xdg_data/fheroes2/files/save" 2>/dev/null || true
+
+CFG="$BASE/xdg_config/fheroes2/fheroes2.cfg"
+if [ ! -f "$CFG" ]; then
+    cat > "$CFG" << 'EOF'
+fullscreen = on
+videomode = 1920x1080
+music = external
+sound volume = 8
+music volume = 7
+system info = off
+battle grid = on
+battle movement area = on
+EOF
+fi
+
+python3 "$HERE/../thor_rts_pad.py" --profile homm2 &
+PAD=$!
+cleanup() {
+    trap - TERM INT EXIT
+    kill -TERM "$PAD" 2>/dev/null || true
+}
+trap cleanup TERM INT EXIT
+
+export XDG_DATA_HOME="$BASE/xdg_data"
+export XDG_CONFIG_HOME="$BASE/xdg_config"
+export LD_LIBRARY_PATH="$DIST/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export SDL_VIDEO_MINIMIZE_ON_FOCUS_LOSS=0
+cd "$DIST"
+./fheroes2
+cleanup

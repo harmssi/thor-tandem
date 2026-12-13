@@ -1946,7 +1946,18 @@
     "Sprachausgabe nicht verfügbar.": "Voice output unavailable.",
     "Übersetzer-Worker hat nicht geantwortet.": "Translator worker did not respond.",
     "Oberer Bildschirm konnte nicht gelesen werden.": "Could not capture top screen.",
-    "Kein Text im gewählten Bildbereich erkannt.": "No text detected in selected region."
+    "Kein Text im gewählten Bildbereich erkannt.": "No text detected in selected region.",
+    "kein Badge": "no badge",
+    "Themen-Partikel: „was … betrifft“ – gelesen wa": "Topic particle: “as for …” – pronounced wa",
+    "verbindet Nomen: „von“, Besitz": "links nouns: “of”, possession",
+    "Ziel, Ort oder Zeitpunkt: „zu/an/in“": "target, place or time: “to/at/in”",
+    "Ort der Handlung oder Mittel: „in/mit“": "place of action or means: “in/with”",
+    "Richtung: „nach/zu“ – gelesen e": "direction: “toward/to” – pronounced e",
+    "📌 ALS NÄCHSTES ANGEHEFTET (TIPPEN ZUM LÖSEN)": "📌 PINNED AS NEXT GOAL (TAP TO UNPIN)",
+    "🌐 JRPG-Dialog (JA→DE)": "🌐 JRPG Dialogue (JA→EN/DE)",
+    "🎮 JRPG JA→DE": "🎮 JRPG JA→DE",
+    "🇯🇵 JRPG-GRAMMATIK & PARTIKEL-HILFE": "🇯🇵 JRPG GRAMMAR & PARTICLE GUIDE",
+    "🏆 Erfolge": "🏆 Trophies"
   },
   "rules": [
     [

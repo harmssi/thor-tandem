@@ -894,10 +894,12 @@ class Deck:
             w.text(p, lbl, br.x(), br.y(), ('u', 1.85, 700 if hi else 600), ui.INK if hi else ui.TEXT, bw, 1, 5.2 / 1.85)
             w.hit(br, fn, name='umouse:' + lbl)
 
-    # -- Tab 0 Hub: Standard Controls · 3x4 Macro Stream-Deck · Live Cheats --
+    # -- Tab 0 Hub: Standard Controls · RetroAchievements Trophy Showcase · 3x4 Macro Stream-Deck · Live Cheats --
     def _set_ctrl_sub(self, sub):
         self.ctrl_sub = sub
-        if sub == 'macros' and not self.macros_loaded:
+        if sub == 'trophies' and not self.w.ACH:
+            self.w.load_ach()
+        elif sub == 'macros' and not self.macros_loaded:
             self.macros_loaded = True
             self._bg_get(f'api/macros?id={quote(self.gid)}', lambda r: r and setattr(self, 'macros', r))
         elif sub == 'cheats' and not self.cheats_loaded:
@@ -909,18 +911,33 @@ class Deck:
         ui = self._ui()
         w, u = self.w, self.w.u
         x0, cw = 2.6 * u, w.width() - 5.2 * u
-        modes = (('pad', '🎮 Steuerung'), ('macros', '🎛️ Makro-Pad'), ('cheats', '🕹️ Cheats'))
-        mw = 16.5 * u
-        mx = x0 + cw - len(modes) * (mw + .7 * u) + .7 * u
+        run = w.RUN or {}
+        run_sys = str(run.get('s') or '').lower()
+        run_t = str(run.get('t') or '')
+        if run_sys in ('sfc', 'famicom', 'fds', 'supergrafx', 'pcfx', 'saturn', 'pcengine', 'pcenginecd') or '(japan)' in run_t.lower() or '(jp)' in run_t.lower():
+            jb = QRectF(x0, y, 22.5 * u, 4.1 * u)
+            w.capsule(p, jb, ui.faded(ui.LIVE, .16), ui.LIVE)
+            w.text(p, '🌐 JRPG-Dialog (JA→DE)', jb.x(), jb.y(), ('u', 1.38, 700), ui.LIVE, jb.width(), 1, 4.1 / 1.38)
+            w.hit(jb, lambda: (self.set_tab(9), self.tr_view.activate_jrpg_preset()), name='csub:jrpg_tr')
+        modes = (('pad', '🎮 Steuerung'), ('trophies', '🏆 Erfolge'), ('macros', '🎛️ Makro-Pad'), ('cheats', '🕹️ Cheats'))
+        mw = 14.5 * u
+        mx = x0 + cw - len(modes) * (mw + .6 * u) + .6 * u
         for mid, mlbl in modes:
             mr = QRectF(mx, y, mw, 4.1 * u)
             on = (self.ctrl_sub == mid)
             w.capsule(p, mr, ui.faded(ui.FOCUS, .22) if on else ui.PANEL, ui.FOCUS if on else ui.LINE)
-            w.text(p, mlbl, mr.x(), mr.y(), ('u', 1.52, 700 if on else 500), ui.FOCUS if on else ui.MUTED, mw, 1, 4.1 / 1.52)
+            w.text(p, mlbl, mr.x(), mr.y(), ('u', 1.44, 700 if on else 500), ui.FOCUS if on else ui.MUTED, mw, 1, 4.1 / 1.44)
             w.hit(mr, lambda m=mid: (w.haptic(), self._set_ctrl_sub(m)), name='csub:' + mid)
-            mx += mw + .7 * u
+            mx += mw + .6 * u
         if self.ctrl_sub == 'pad':
             self.w.ingame(p, top=y + 4.9 * u)
+        elif self.ctrl_sub == 'trophies':
+            bot = self._quit_footer(p)
+            ty = y + 5.1 * u
+            if w.ACH:
+                w.scroller(p, 'u_ach_full', QRectF(x0, ty, cw, bot - 1.2 * u - ty), lambda sy: w.achievements(p, sy))
+            else:
+                w.text(p, 'Lade RetroAchievements …', x0, ty + 2.0 * u, ('u', 1.9, 500), ui.MUTED, cw, 1)
         elif self.ctrl_sub == 'macros':
             self._paint_macros(p, y + 5.1 * u)
         else:

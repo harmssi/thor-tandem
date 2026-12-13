@@ -2092,6 +2092,143 @@ Video
         self.assertEqual(srm.read_text(), 'SAVE-STATE-V1')
         self.assertGreaterEqual(len(thor_v2.timemachine_list('snes_ct', st_dir)), 2)
 
+        # 7) MAME/NeoGeo BIOS & non-game template ROMs never appear as games without symbols
+        bios_root = TMP / 'bios-filter/ROMs'
+        touch(bios_root / 'mame/neogeo.zip', 'PK')
+        touch(bios_root / 'mame/stvbios.zip', 'PK')
+        touch(bios_root / 'mame/sfa.zip', 'PK')
+        touch(bios_root / 'neogeo/menu.neo', 'NEO')
+        touch(bios_root / 'neogeo/mslug.neo', 'NEO')
+        touch(bios_root / 'c64/Empty.crt', 'C64')
+        touch(bios_root / 'c64/1942.crt', 'C64')
+        blib = tandem.Library([str(bios_root)], tm_home / '.local/share/Steam')
+        bgames = blib.scan()
+        bstems = {Path(g['path']).name for g in bgames.values() if g.get('path')}
+        self.assertEqual(bstems, {'sfa.zip', 'mslug.neo', '1942.crt'})
+
+        # 8) Concurrent Library.scan() (e.g. sync_protondb_bg at boot) MUST NEVER wipe self.media mid-scan!
+        #    Previously self.media = {} at the top of scan() caused HTTP 404 for Switch/Steam/Port tiles on Start.
+        race_cov = bios_root.parent / 'Cocoon/downloaded_media/neogeo/icon/mslug.png'
+        touch(race_cov, 'PNG-BYTES')
+        blib.scan()
+        pl_before = blib.payload({})
+        tok_mslug = next(g['cover'][6:] for g in pl_before['games'] if 'mslug' in g['t'].lower() or g['s'] == 'neogeo')
+        self.assertIn(tok_mslug, blib.media)
+        seen_during_scan = []
+        orig_art = blib._art
+        def slow_art(r, s):
+            # Probe self.media right while scan() is mid-flight on 'c64' BEFORE 'neogeo' or 'port' is reached!
+            seen_during_scan.append(tok_mslug in blib.media)
+            return orig_art(r, s)
+        blib._art = slow_art
+        try:
+            blib.scan()
+        finally:
+            blib._art = orig_art
+        self.assertTrue(seen_during_scan and all(seen_during_scan), 'self.media must stay intact throughout concurrent scan()')
+
+        # 9) MS-DOS (DOSBox-Pure) & Classic Mac (Mini vMac) mouse grab + per-game analog-mouse remap (513 vs 1)
+        #    and distinct native companion routing for all 9 MiSTer/DOS/GB decks (including separate blood & duke3d).
+        import companion
+        dos_home = TMP / 'dos-mouse-home'
+        ra_root = dos_home / '.var/app/org.libretro.RetroArch/config/retroarch'
+        touch(ra_root / 'retroarch.cfg', 'input_driver = "x"\n')
+        companion.configure_retroarch({}, game={'s': 'dos', 'path': '/roms/dos/Dungeon Master (1987).dosz'}, home=dos_home)
+        opt_txt = (ra_root / 'config/DOSBox-pure/DOSBox-pure.opt').read_text()
+        self.assertIn('dosbox_pure_mouse_input = "true"', opt_txt)
+        self.assertIn('dosbox_pure_auto_mapping = "true"', opt_txt)
+        self.assertIn('dosbox_pure_conf = "inside"', opt_txt)
+        self.assertIn('input_auto_mouse_grab = "true"', (ra_root / 'config/DOSBox-pure/DOSBox-pure.cfg').read_text())
+        self.assertIn('input_libretro_device_p1 = "513"', (ra_root / 'config/remaps/DOSBox-pure/Dungeon Master (1987).rmp').read_text())
+
+        companion.configure_retroarch({}, game={'s': 'dos', 'path': '/roms/dos/Mega Man X (1995).dosz'}, home=dos_home)
+        self.assertIn('input_libretro_device_p1 = "1"', (ra_root / 'config/remaps/DOSBox-pure/Mega Man X (1995).rmp').read_text())
+
+        companion.configure_retroarch({}, game={'s': 'macintosh', 'path': '/roms/macintosh/System7.dsk'}, home=dos_home)
+        self.assertIn('input_auto_mouse_grab = "true"', (ra_root / 'config/Mini vMac/Mini vMac.cfg').read_text())
+
+        expected_companions = (
+            ({'s': 'dos', 't': 'Dungeon Master (1987)'}, 'dm_runes'),
+            ({'s': 'port', 't': 'Die Siedler II: Gold Edition'}, 'settlers2'),
+            ({'s': 'port', 't': 'Warcraft II: Beyond the Dark Portal'}, 'warcraft2'),
+            ({'s': 'port', 't': 'Heroes of Might and Magic II: Gold'}, 'homm2'),
+            ({'s': 'port', 't': 'Star Wars: Dark Forces'}, 'darkforces'),
+            ({'s': 'port', 't': 'Blood: One Unit Whole Blood'}, 'blood'),
+            ({'s': 'port', 't': 'Duke Nukem 3D: Atomic Edition'}, 'duke3d'),
+            ({'s': 'dos', 't': 'Star Wars: X-Wing Collector CD'}, 'xwing'),
+            ({'s': 'gb', 't': 'Pocket Monsters: Aka (Japan)'}, 'pokemon_jp'),
+            ({'s': 'dos', 't': 'Worms Reinforcements CD (1995)'}, 'worms'),
+            ({'s': 'dos', 't': 'Theme Park CD (1994)'}, 'themepark'),
+            ({'s': 'macintosh', 't': 'Macintosh System 7.5.5'}, 'mac_classic'),
+            ({'s': 'dos', 't': 'Zork I - The Great Underground Empire'}, 'mac_classic'),
+        )
+        for g_sample, want_key in expected_companions:
+            self.assertEqual(companion.resolve_native_companion(g_sample), want_key)
+
+        # 10) RetroArch core refresh updates stale cores while preserving custom *_real_libretro.so tap wrappers (pokemon_jp)
+        import io as _io, zipfile as _zf, thor_updater
+        core_home = TMP / 'core-refresh-home'
+        cdir = core_home / '.var/app/org.libretro.RetroArch/config/retroarch/cores'
+        cdir.mkdir(parents=True, exist_ok=True)
+        wrap_bytes = b'\x7fELF-CUSTOM-GAMBATTE-JP-TAP'
+        old_real = b'\x7fELF-OLD-GAMBATTE-REAL'
+        new_real = b'\x7fELF-NEW-GAMBATTE-20261213'
+        new_c64 = b'\x7fELF-NEW-VICE-C64-20261213'
+        (cdir / 'gambatte_libretro.so').write_bytes(wrap_bytes)
+        (cdir / 'gambatte_real_libretro.so').write_bytes(old_real)
+
+        def fake_core_opener(req, timeout=15):
+            url = req.full_url if hasattr(req, 'full_url') else str(req)
+            method = getattr(req, 'method', None) or 'GET'
+            payload = new_real if 'gambatte_libretro.so.zip' in url else new_c64
+            zbuf = _io.BytesIO()
+            with _zf.ZipFile(zbuf, 'w') as zf:
+                zf.writestr('core_libretro.so', payload)
+            raw = zbuf.getvalue()
+            class _Resp:
+                headers = {'ETag': '"e-20261213"', 'Last-Modified': 'Sun, 13 Dec 2026 07:00:00 GMT', 'Content-Length': str(len(raw))}
+                def __enter__(self): return self
+                def __exit__(self, *a): return False
+                def read(self, n=-1): return b'' if method == 'HEAD' else raw
+            return _Resp()
+
+        updated_cores = thor_updater.sync_retroarch_cores({'gb', 'c64'}, home=core_home, opener=fake_core_opener, refresh_days=0)
+        self.assertIn('gambatte', updated_cores)
+        self.assertIn('vice_x64sc', updated_cores)
+        self.assertEqual((cdir / 'gambatte_libretro.so').read_bytes(), wrap_bytes, 'Tap wrapper must never be overwritten')
+        self.assertEqual((cdir / 'gambatte_real_libretro.so').read_bytes(), new_real, 'Underlying real core must be updated')
+        self.assertEqual((cdir / 'vice_x64sc_libretro.so').read_bytes(), new_c64)
+
+        # 11) Truncated async gamescopectl PNG or ffmpeg timeout during snapshot_now must never abort quit()
+        trunc_png = TMP / 'trunc-gamescope.png'
+        trunc_png.write_bytes(b'\x89PNG\r\n\x1a\n' + b'\x00' * 3000)
+        self.assertFalse(companion._image_complete(trunc_png))
+        full_png = TMP / 'complete-gamescope.png'
+        full_png.write_bytes(b'\x89PNG\r\n\x1a\n' + b'\x00' * 3000 + b'IEND\xaeB`\x82')
+        self.assertTrue(companion._image_complete(full_png))
+        import unittest.mock as _mock
+        with _mock.patch.object(companion.subprocess, 'run', side_effect=companion.subprocess.TimeoutExpired(['ffmpeg'], 5)):
+            self.assertIsNone(companion.load_rgb_thumb(trunc_png))
+
+        # 12) Tandem 2.1: Visual RetroAchievements + Hardcore toggle + JRPG auto-JA & Japanese grammar/Romaji
+        import thor_translate
+        self.assertEqual(tandem.ra_norm('Pocket Monsters: Aka (Japan, Rev 1)'), 'pokemonredversion')
+        self.assertFalse(tandem.ra_hardcore_state(home=dos_home))
+        self.assertEqual(tandem.set_ra_hardcore(True, home=dos_home), {'ok': True, 'hardcore': True})
+        self.assertTrue(tandem.ra_hardcore_state(home=dos_home))
+        self.assertEqual(tandem.set_ra_hardcore(False, home=dos_home), {'ok': True, 'hardcore': False})
+        self.assertFalse(tandem.ra_hardcore_state(home=dos_home))
+
+        self.assertTrue(thor_translate.is_japanese_game({'s': 'sfc', 't': 'Seiken Densetsu 3'}))
+        self.assertTrue(thor_translate.is_japanese_game({'s': 'psx', 't': 'Tales of Phantasia (Japan)'}))
+        self.assertFalse(thor_translate.is_japanese_game({'s': 'dos', 't': 'Worms Reinforcements'}))
+        thor_translate.configure_for_game({'id': 'sfc:ct', 's': 'sfc', 't': 'Chrono Trigger'})
+        st_tr = thor_translate.status('sfc:ct', prefs_file=TMP / 'tr-prefs-jrpg.json')
+        self.assertEqual((st_tr['src'], st_tr['region'], st_tr['game_is_ja']), ('ja', 'bottom', True))
+        gh = thor_translate.japanese_grammar_hints('ゆうしゃよ、めざめなさい！ まおうのしろは きたにある。')
+        gh_titles = [g[1] for g in gh]
+        self.assertTrue('～なさい' in gh_titles and 'は (wa)' in gh_titles, gh)
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -960,7 +960,9 @@ class Views(unittest.TestCase):
         top.go('fav'); self.wait(lambda: not self.service.saved.get('fav'))
         top.go('ok'); self.wait(lambda: top.RUN and bottom.RUN and bottom.ACH)  # start (dry run); the achievements were asked for
         bottom.SET = {'bt': 50, 'bb': 50, 'vol': 50}
-        bottom.ACH = {'earned': 1, 'total': 2, 'points': 15, 'list': [{'t': 'Erster Schritt', 'd': 'Verlasse das Dorf. ' * 12, 'p': 5, 'e': True}, {'t': 'Zweiter', 'd': 'Noch offen', 'p': 10}] * 6}
+        bottom.ACH = {'earned': 1, 'earned_hc': 1, 'total': 2, 'points': 15, 'max_points': 15, 'hardcore': True,
+                      'list': [{'t': 'Erster Schritt', 'd': 'Verlasse das Dorf. ' * 12, 'p': 5, 'e': True, 'hc': True, 'b': '1001', 'tp': 'progression'},
+                               {'t': 'Zweiter', 'd': 'Noch offen', 'p': 10, 'b': '1002', 'tp': 'missable'}] * 6}
         self.paint('ingame')
         self.assertGreater(bottom.maxoff['ach'], 0)  # the list is longer than its space: it scrolls
         slider = next(h for h in bottom.hits if h[3] == 'vol')
@@ -1677,6 +1679,18 @@ class CompanionDecksAndGameMenuTest(unittest.TestCase):
             ('mania', '01009AA000FAA000', 'Sonic Mania Plus (PeanutsNative)'),
             ('ffres', '0100606026F12000', 'FINAL FANTASY RESONANCE (PeanutsNative)'),
             ('tomodachi', '010051F0207B2000', 'Tomodachi Life: Living the Dream (PeanutsNative)'),
+            ('dm_runes', '', 'Dungeon Master (1987)'),
+            ('settlers2', '', 'Die Siedler II: Gold Edition'),
+            ('warcraft2', '', 'Warcraft II: Tides of Darkness'),
+            ('homm2', '', 'Heroes of Might and Magic II: Gold'),
+            ('darkforces', '', 'Star Wars: Dark Forces'),
+            ('blood', '', 'Blood: One Unit Whole Blood'),
+            ('duke3d', '', 'Duke Nukem 3D: Atomic Edition'),
+            ('xwing', '', 'Star Wars: X-Wing'),
+            ('pokemon_jp', '', 'Pocket Monsters: Aka (Japan, Rev 1)'),
+            ('worms', '', 'Worms Reinforcements CD'),
+            ('themepark', '', 'Theme Park CD'),
+            ('mac_classic', '', 'Macintosh System 7.5.5 & Infocom'),
         )
         old_run, old_deck, old_dname = w.RUN, w.deck, getattr(w, 'deck_name', None)
         try:
@@ -1695,6 +1709,21 @@ class CompanionDecksAndGameMenuTest(unittest.TestCase):
                 self.assertGreater(len(w.hits), 3, f'Companion {comp_key} registered too few interactive hit areas')
                 if SHOTS:
                     comp_img.save(str(Path(SHOTS) / f'companion-{comp_key}.png'))
+                # Verify live UDP 8782 telemetry ingestion & active HUD rendering on supported ports
+                if comp_key in ('warcraft2', 'settlers2', 'blood', 'duke3d', 'darkforces') and hasattr(w.deck, 'ingest_telemetry'):
+                    sample_tele = {
+                        'warcraft2': {'g': 'warcraft2', 'gold': 2450, 'wood': 1320, 'oil': 700, 'demand': 22, 'supply': 29, 'race': 'orc'},
+                        'settlers2': {'g': 'settlers2', 'boards': 48, 'stones': 31, 'coal': 19, 'gold': 14, 'coins': 9, 'soldiers': 36, 'generals': 7},
+                        'blood': {'g': 'blood', 'hp': 100, 'armor': 125, 'ammo': 48, 'wpn': 3},
+                        'duke3d': {'g': 'duke3d', 'hp': 100, 'armor': 85, 'ammo': 42, 'wpn': 4},
+                        'darkforces': {'g': 'darkforces', 'shields': 150, 'hp': 100, 'ammo': 245, 'wpn': 3},
+                    }[comp_key]
+                    self.assertTrue(w.deck.ingest_telemetry(sample_tele))
+                    self.assertEqual(w.deck.live_telemetry().get('g'), comp_key)
+                    cp_t = ui.QPainter(comp_img)
+                    cp_t.setRenderHints(ui.QPainter.RenderHint.Antialiasing | ui.QPainter.RenderHint.TextAntialiasing)
+                    self.assertTrue(w.show_deck(cp_t))
+                    cp_t.end()
                 # Cycle through every tab of this bespoke companion (including embedded Werkzeuge tab)
                 ntabs = len(w.deck.TABS)
                 for ti in range(1, ntabs):
@@ -1762,6 +1791,68 @@ class CompanionDecksAndGameMenuTest(unittest.TestCase):
         finally:
             ui.fetch = old_fetch
             w.L['overlays'] = old_ovs
+
+        # Regression check:
+        # 1) Screensaver prewarm & Kosmos draw share identical 380px cache keys (zero preload cache thrashing)
+        #    and balance huge single-system catalogs (>160 games) across platforms.
+        # 2) Tiles whose cover is still loading (None) render visible monogram/title text instead of blank squares,
+        #    and Images.get promotes visible pending keys to the top of LIFO todo.
+        # 3) Non-square 2:3 boxarts preserve top & bottom title areas in load_image(..., 'square').
+        big_games = (
+            [{'id': f'c64_{k}', 't': f'C64 Title {k}', 's': 'c64', 'cover': f'c64/{k}.png'} for k in range(220)]
+            + [{'id': f'sw_{k}', 't': f'Switch Hit {k}', 's': 'switch', 'cover': f'sw/{k}.png', 'year': '2023'} for k in range(12)]
+        )
+        old_L = w.L
+        try:
+            w.L = {**old_L, 'games': big_games}
+            pool = ui.screensaver._cover_games(w)
+            sw_in_pool = sum(1 for g in pool if g['s'] == 'switch')
+            c64_in_pool = sum(1 for g in pool if g['s'] == 'c64')
+            self.assertEqual(sw_in_pool, 12)
+            self.assertLessEqual(c64_in_pool, 28)
+
+            w.saver_imgs.cache.clear()
+            ui.screensaver.prewarm(w)
+            warm_sizes = {k[1] for k in w.saver_imgs.cache.keys()}
+            self.assertTrue(warm_sizes <= {380, 440})
+            w.CFG['saver_style'] = 'kosmos'
+            ps_k = ui.QPainter(img)
+            ui.screensaver.draw(w, ps_k)
+            ps_k.end()
+            after_sizes = {k[1] for k in w.saver_imgs.cache.keys()}
+            self.assertNotIn(340, after_sizes)
+            self.assertNotIn(400, after_sizes)
+        finally:
+            w.L = old_L
+
+        # LIFO promotion of visible pending key + non-blank loading tile
+        with w.images.lock:
+            k_vis = ('pending/vis.png', 128, 128, 'square')
+            k_old = ('pending/old.png', 128, 128, 'square')
+            w.images.cache[k_vis] = None
+            w.images.cache[k_old] = None
+            w.images.todo.extend([k_vis, k_old])
+        self.assertIsNone(w.images.get('pending/vis.png', 128, 128, 'square'))
+        with w.images.lock:
+            self.assertEqual(w.images.todo[-1], k_vis)
+
+        # Portrait 2:3 cover with bright gold bottom title banner is preserved in 'square' mode (not chopped off)
+        tall_src = QImage(200, 300, QImage.Format.Format_RGB32)
+        tall_src.fill(ui.QColor(18, 24, 42))
+        pt = ui.QPainter(tall_src)
+        pt.fillRect(20, 265, 160, 28, ui.QColor(250, 204, 21))
+        pt.end()
+        tall_p = ov_dir / 'tall_box.png'
+        tall_src.save(str(tall_p), 'PNG')
+        old_fetch2 = ui.fetch
+        ui.fetch = lambda pth, data=None, addr=None: tall_p.read_bytes() if pth == 'tall_box.png' else old_fetch2(pth, data, addr)
+        try:
+            sq_out = ui.load_image('tall_box.png', 120, 120, 'square')
+            self.assertFalse(sq_out.isNull())
+            # Bottom title band at y ~ 110 must retain the bright gold pixels (red > 180)
+            self.assertGreater(sq_out.pixelColor(60, 110).red(), 180)
+        finally:
+            ui.fetch = old_fetch2
 
 
 if __name__ == '__main__':

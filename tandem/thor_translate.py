@@ -11,6 +11,7 @@ Features:
 import json
 import os
 import platform
+import re
 import shutil
 import subprocess
 import tarfile
@@ -39,11 +40,19 @@ PRESET_CROPS = {
 
 MODEL_CATALOG = {
     'en_de': ('Deutsch Basis (Englisch → Deutsch)', 'https://argos-net.com/v1/translate-en_de-1_3.argosmodel'),
-    'ja_en': ('Japanisch → Deutsch (JRPG / Visual Novel)', 'https://argos-net.com/v1/translate-ja_en-1_1.argosmodel'),
+    'ja_en': ('Japanisch → Deutsch (JRPG / SFC / Visual Novel)', 'https://argos-net.com/v1/translate-ja_en-1_1.argosmodel'),
     'zh_en': ('Chinesisch → Deutsch', 'https://argos-net.com/v1/translate-zh_en-1_9.argosmodel'),
     'es_en': ('Spanisch → Deutsch', 'https://argos-net.com/v1/translate-es_en-1_9.argosmodel'),
     'fr_en': ('Französisch → Deutsch', 'https://argos-net.com/v1/translate-fr_en-1_9.argosmodel'),
 }
+
+JA_OCR_URLS = (
+    ('japan_PP-OCRv4_rec.onnx', 'https://huggingface.co/cycloneboy/japan_PP-OCRv4_rec_infer/resolve/main/model.onnx'),
+    ('japan_dict.txt', 'https://huggingface.co/cycloneboy/japan_PP-OCRv4_rec_infer/resolve/main/japan_dict.txt'),
+)
+JA_SYSTEMS = frozenset({'sfc', 'famicom', 'fds', 'supergrafx', 'pcfx', 'satellaview', 'sufami'})
+JA_TAG_RE = re.compile(r'(\((?:japan|jp|jpn|j)\)|\[(?:japan|jp|j)\]|[\u3040-\u30ff\u4e00-\u9fff])', re.IGNORECASE)
+KANA_RE = re.compile(r'[\u3040-\u30ff]')
 
 _LOCK = threading.Lock()
 _WORKER_LOCK = threading.Lock()
@@ -54,14 +63,92 @@ _STATE = {
     'mode': 'auto',      # 'auto' (Hybrid) | 'offline' (100% lokal)
     'src': 'auto',       # 'auto' | 'en' | 'ja' | 'zh' | 'es' | 'fr'
     'target': 'de',
+    'game_is_ja': False,
+    'game_ja_id': '',
     'busy': False,
-    'last': None,        # {'source', 'translated', 'reading', 'detected', 'engine', 'words', 'at'}
+    'last': None,        # {'source', 'translated', 'reading', 'grammar', 'detected', 'engine', 'words', 'at'}
     'word_info': None,   # {'word', 'translation', 'reading', 'meanings'}
     'error': '',
     'seq': 0,
 }
 _HISTORY = deque(maxlen=30)
 _AUTO_THREAD = None
+
+
+def is_japanese_game(game):
+    """Detect Japanese console libraries (e.g. 92 SFC games) or (Japan)/(JP) ROM releases."""
+    if not isinstance(game, dict):
+        return False
+    sys_id = str(game.get('s') or '').lower()
+    if sys_id in JA_SYSTEMS:
+        return True
+    if str(game.get('emu') or '') == 'PokeDaisy':
+        return True
+    blob = f"{game.get('t') or ''} {game.get('path') or ''} {game.get('id') or ''}"
+    return bool(JA_TAG_RE.search(blob))
+
+
+def configure_for_game(game):
+    """Auto-tune translator defaults when launching a game (JA + bottom dialog box for SFC / Japanese ROMs)."""
+    is_ja = is_japanese_game(game)
+    gid = str((game or {}).get('id') or '') if isinstance(game, dict) else ''
+    with _LOCK:
+        _STATE['game_is_ja'] = is_ja
+        _STATE['game_ja_id'] = gid if is_ja else ''
+        _STATE['src'] = 'ja' if is_ja else 'auto'
+        _STATE['error'] = ''
+    return is_ja
+
+
+def japanese_grammar_hints(text, max_items=5):
+    """Extract concise German JRPG particle & verb-ending hints for spaced or unspaced Japanese dialogue."""
+    s = str(text or '').strip()
+    if not s or not KANA_RE.search(s):
+        return []
+    out, seen = [], set()
+
+    def _add(found, title, expl):
+        if title not in seen and len(out) < max_items:
+            seen.add(title)
+            short_f = ('…' + found[-5:]) if len(str(found)) > 7 else str(found)
+            out.append([short_f, title, expl])
+
+    try:
+        from pokemon_jp import grammatik as grm
+        for found, title, expl in grm.hinweise(s, max_anzahl=max_items):
+            _add(found, title, expl)
+        # Also scan unspaced JRPG sentences (SFC/PS1 OCR often has no spaces between words)
+        clauses = [c.strip(grm.ZEICHEN) for c in re.split(r'[！？。、\n　 ]+', s) if c.strip(grm.ZEICHEN)]
+        for cl in clauses:
+            for e, t, x in grm.SATZENDE:
+                if cl.endswith(e) and len(cl) > len(e):
+                    _add(cl[-min(len(cl), len(e) + 3):], t, x)
+                    break
+            for e, t, x in grm.ENDUNG:
+                if e in cl and len(cl) > len(e):
+                    idx = cl.find(e)
+                    snip = cl[max(0, idx - 2):idx + len(e)]
+                    if snip not in grm.KEINE:
+                        _add(snip, t, x)
+                        break
+        # Check common particles bridged between nouns/kanji/kana in unspaced text
+        for p_ch, p_title, p_desc in (
+            ('は', 'は (wa)', 'Themen-Partikel: „was … betrifft“ – gelesen wa'),
+            ('を', 'を (o)', 'Objekt-Partikel: wen/was – gelesen o'),
+            ('が', 'が', 'Subjekt-Partikel: wer/was etwas tut'),
+            ('の', 'の', 'verbindet Nomen: „von“, Besitz'),
+            ('に', 'に', 'Ziel, Ort oder Zeitpunkt: „zu/an/in“'),
+            ('で', 'で', 'Ort der Handlung oder Mittel: „in/mit“'),
+            ('へ', 'へ (e)', 'Richtung: „nach/zu“ – gelesen e'),
+        ):
+            if len(out) >= max_items:
+                break
+            m = re.search(rf'([\u4e00-\u9fff\u30a0-\u30ff\u3040-\u309f]{{1,3}}{p_ch})', s)
+            if m and m.group(1) not in grm.KEINE:
+                _add(m.group(1), p_title, p_desc)
+    except Exception:
+        pass
+    return out
 
 
 def venv_python(env_dir=ENV_DIR):
@@ -103,16 +190,32 @@ def save_prefs(data, prefs_file=PREFS_FILE):
         pass
 
 
-def game_crop_spec(gid, prefs_file=PREFS_FILE):
+def game_crop_spec(gid, prefs_file=PREFS_FILE, game=None):
     prefs = load_prefs(prefs_file)
-    entry = (prefs.get('games') or {}).get(str(gid or 'default')) or {}
-    region = entry.get('region') if entry.get('region') in ('bottom', 'top', 'full', 'custom') else 'full'
+    gkey = str(gid or 'default')
+    entry = (prefs.get('games') or {}).get(gkey) or {}
+    saved_reg = entry.get('region')
+    if saved_reg in ('bottom', 'top', 'full', 'custom'):
+        region = saved_reg
+    else:
+        is_ja = is_japanese_game(game) if game is not None else (bool(_STATE.get('game_is_ja')) and bool(gid) and gkey == _STATE.get('game_ja_id'))
+        region = 'bottom' if (is_ja or gkey.startswith('sfc:')) else 'full'
     box = entry.get('box')
     if region == 'custom' and isinstance(box, list) and len(box) == 4:
         crop = [max(0.0, min(1.0, float(v))) for v in box]
     else:
         crop = list(PRESET_CROPS.get(region, PRESET_CROPS['full']))
     return {'region': region, 'crop': crop}
+
+
+def apply_jrpg_preset(gid, region='bottom', prefs_file=PREFS_FILE):
+    """1-tap JRPG preset: Japanese OCR + NMT -> German + classic dialogue window region."""
+    with _LOCK:
+        _STATE['src'] = 'ja'
+        _STATE['game_is_ja'] = True
+        _STATE['game_ja_id'] = str(gid or '')
+        _STATE['error'] = ''
+    return set_game_crop(gid, region if region in ('bottom', 'top', 'full') else 'bottom', prefs_file=prefs_file)
 
 
 def set_game_crop(gid, region, box=None, prefs_file=PREFS_FILE):
@@ -146,6 +249,7 @@ def status(gid='', env_dir=ENV_DIR, models_dir=MODELS_DIR, prefs_file=PREFS_FILE
             'mode': _STATE['mode'],
             'src': _STATE['src'],
             'target': _STATE['target'],
+            'game_is_ja': bool(_STATE.get('game_is_ja')),
             'busy': _STATE['busy'],
             'last': _STATE['last'],
             'word_info': _STATE['word_info'],
@@ -251,6 +355,8 @@ def translate_now(gid='', from_auto=False, target_override=None, env_dir=ENV_DIR
                     _STATE['error'] = 'Oberer Bildschirm konnte nicht gelesen werden.'
             return status(gid, env_dir, models_dir, prefs_file)
         cs = game_crop_spec(gid, prefs_file=prefs_file)
+        with _LOCK:
+            prefer_ja = bool(_STATE.get('game_is_ja')) or (src == 'ja') or str(gid).startswith('sfc:')
         res = _call_worker({
             'cmd': 'ocr_translate',
             'image': str(snap),
@@ -258,6 +364,7 @@ def translate_now(gid='', from_auto=False, target_override=None, env_dir=ENV_DIR
             'src': src,
             'target': target,
             'mode': mode,
+            'prefer_ja': prefer_ja,
             'prev_source': prev_src,
         }, env_dir=env_dir, models_dir=models_dir)
         with _LOCK:
@@ -270,11 +377,14 @@ def translate_now(gid='', from_auto=False, target_override=None, env_dir=ENV_DIR
                 if not from_auto:
                     _STATE['error'] = 'Kein Text im gewählten Bildbereich erkannt.'
             elif res.get('translated'):
+                det = res.get('detected') or ''
+                g_hints = japanese_grammar_hints(res['source']) if (det == 'ja' or KANA_RE.search(res['source'])) else []
                 entry = {
                     'source': res['source'],
                     'translated': res['translated'],
                     'reading': res.get('reading') or '',
-                    'detected': res.get('detected') or '',
+                    'grammar': g_hints,
+                    'detected': det,
                     'engine': res.get('engine') or mode,
                     'words': res.get('words') or [],
                     'at': int(time.time()),
@@ -407,6 +517,21 @@ def set_options(tandem_obj=None, auto=None, mode=None, src=None, clear_history=F
     return status(gid_now)
 
 
+def ensure_ja_ocr_models(models_dir=MODELS_DIR):
+    ja_dir = Path(models_dir) / 'ja_ocr'
+    ja_dir.mkdir(parents=True, exist_ok=True)
+    for fname, url in JA_OCR_URLS:
+        dst = ja_dir / fname
+        if dst.is_file() and dst.stat().st_size > 1024:
+            continue
+        tmp = ja_dir / f'.{fname}.tmp'
+        req = urllib.request.Request(url, headers={'User-Agent': 'Toravo-Tandem/2.1'})
+        with urllib.request.urlopen(req, timeout=120) as r:
+            tmp.write_bytes(r.read())
+        os.replace(tmp, dst)
+    return True
+
+
 def download_model_pair(pair_id, models_dir=MODELS_DIR):
     spec = MODEL_CATALOG.get(pair_id)
     if not spec:
@@ -416,7 +541,7 @@ def download_model_pair(pair_id, models_dir=MODELS_DIR):
     tmp_zip = Path(models_dir) / f'.{pair_id}.zip'
     try:
         Path(models_dir).mkdir(parents=True, exist_ok=True)
-        req = urllib.request.Request(url, headers={'User-Agent': 'Toravo-Tandem/1.3'})
+        req = urllib.request.Request(url, headers={'User-Agent': 'Toravo-Tandem/2.1'})
         with urllib.request.urlopen(req, timeout=120) as r:
             tmp_zip.write_bytes(r.read())
         shutil.rmtree(mdir, ignore_errors=True)
@@ -427,6 +552,8 @@ def download_model_pair(pair_id, models_dir=MODELS_DIR):
                     continue
                 zf.extract(member, mdir)
         tmp_zip.unlink(missing_ok=True)
+        if pair_id == 'ja_en':
+            ensure_ja_ocr_models(models_dir)
         return {'ok': True, 'id': pair_id, 'title': title}
     except Exception as exc:
         tmp_zip.unlink(missing_ok=True)
@@ -477,6 +604,8 @@ def install_engine(extra_pairs=('ja_en',), env_dir=ENV_DIR, models_dir=MODELS_DI
                     r_m = download_model_pair(pid, models_dir=models_dir)
                     if r_m.get('error'):
                         raise RuntimeError(r_m['error'])
+                elif pid == 'ja_en':
+                    ensure_ja_ocr_models(models_dir)
 
             with _LOCK:
                 _INSTALL.update(running=False, step='Bereit (Deutsch & Japanisch Offline aktiv)', error='', done_at=int(time.time()))

@@ -27,9 +27,9 @@ EXT_SYSTEM = {
     '.md': 'megadrive', '.gen': 'megadrive', '.smd': 'megadrive', '.32x': 'sega32x',
     '.sms': 'mastersystem', '.gg': 'gamegear', '.pce': 'pcengine', '.sgx': 'supergrafx',
     '.a26': 'atari2600', '.a52': 'atari5200', '.a78': 'atari7800', '.lnx': 'atarilynx', '.j64': 'atarijaguar',
-    '.ws': 'wonderswan', '.wsc': 'wonderswancolor', '.ngp': 'ngp', '.ngc': 'ngpc', '.vb': 'virtualboy',
-    '.adf': 'amiga', '.d64': 'c64', '.prg': 'c64', '.tzx': 'zxspectrum', '.tap': 'zxspectrum',
-    '.dsk': 'amstradcpc', '.mx1': 'msx', '.mx2': 'msx2', '.p8': 'pico8', '.min': 'pokemini',
+    '.ws': 'wonderswan', '.wsc': 'wonderswancolor', '.ngp': 'ngp', '.ngc': 'ngpc', '.neo': 'neogeo', '.vb': 'virtualboy',
+    '.adf': 'amiga', '.d64': 'c64', '.prg': 'c64', '.crt': 'c64', '.tzx': 'zxspectrum', '.tap': 'zxspectrum',
+    '.dsk': 'amstradcpc', '.dosz': 'dos', '.mx1': 'msx', '.mx2': 'msx2', '.p8': 'pico8', '.min': 'pokemini',
     '.col': 'colecovision', '.int': 'intellivision', '.vec': 'vectrex',
     '.nsp': 'switch', '.xci': 'switch', '.nsz': 'switch',
 }
@@ -103,14 +103,56 @@ NATIVE_TITLE_PATTERNS = (
     ('animal crossing', 'ac_gc'),
     ('wrath of cortex', 'crash_woc'),
     ('zorn des cortex', 'crash_woc'),
+    ('siedler ii', 'settlers2'),
+    ('settlers ii', 'settlers2'),
+    ('settlers 2', 'settlers2'),
+    ('might and magic ii:', 'homm2'),
+    ('might & magic ii', 'homm2'),
+    ('warcraft ii', 'warcraft2'),
+    ('warcraft 2', 'warcraft2'),
+    ('dark forces', 'darkforces'),
+    ('whole blood', 'blood'),
+    ('duke nukem 3d', 'duke3d'),
+    ('dungeon master', 'dm_runes'),
+    ('x-wing', 'xwing'),
+    ('worms', 'worms'),
+    ('theme park', 'themepark'),
+    ('infocom', 'mac_classic'),
+    ('zork', 'mac_classic'),
+    ('hitchhiker', 'mac_classic'),
+    ('planetfall', 'mac_classic'),
+    ('enchanter', 'mac_classic'),
+    ('macpack', 'mac_classic'),
+    ('macintosh', 'mac_classic'),
+    ('pocket monsters - aka', 'pokemon_jp'),
+    ('pocket monsters: aka', 'pokemon_jp'),
 )
+
+
+def is_pokemon_jp_rom(path):
+    """True if `path` is the Japanese Pocket Monsters: Aka (GB, 512 KB, header 'POKEMON RED\\0', region 0x00)."""
+    p = Path(str(path or ''))
+    if p.suffix.lower() != '.gb' or not p.is_file():
+        return False
+    try:
+        if p.stat().st_size != 524288:
+            return False
+        with open(p, 'rb') as f:
+            head = f.read(0x150)
+        return len(head) >= 0x14B and head[0x134:0x140] == b'POKEMON RED\x00' and head[0x14A] == 0x00
+    except OSError:
+        return False
 
 
 def resolve_native_companion(game):
     """Return bespoke bottom-screen companion key ('d3', 'p5r', 'zelda_la', 'oot', 'odyssey', 'wonder',
-    'mkworld', 'letsgo', 'mania', 'ffres', 'tomodachi') for a Native or matching game dict, or None."""
+    'mkworld', 'letsgo', 'mania', 'ffres', 'tomodachi', 'pokemon_jp') for a Native or matching game dict, or None."""
     if not isinstance(game, dict):
         return None
+    if game.get('s') == 'gb' and is_pokemon_jp_rom(game.get('path')):
+        return 'pokemon_jp'
+    if game.get('s') == 'macintosh':
+        return 'mac_classic'
     tid = str(game.get('tid') or '').strip().upper()
     if not tid:
         gid = str(game.get('id') or '')
@@ -946,6 +988,51 @@ def configure_retroarch(cfg=None, game=None, opt=None, home=None):
             ra_cfg.write_text(txt, errors='surrogateescape')
         except OSError:
             pass
+
+    # Per-core mouse & analog-stick setup for MS-DOS (DOSBox-Pure) and Classic Macintosh (mini vMac)
+    cfg_root = ra_cfg.parent if ra_cfg.is_file() else (h / '.var/app/org.libretro.RetroArch/config/retroarch')
+    if system == 'dos' and cfg_root.is_dir():
+        try:
+            dbp_dir = cfg_root / 'config/DOSBox-pure'
+            dbp_dir.mkdir(parents=True, exist_ok=True)
+            opt_f = dbp_dir / 'DOSBox-pure.opt'
+            opt_txt = opt_f.read_text(errors='surrogateescape') if opt_f.is_file() else ''
+            opt_txt = _set_ra_kv(opt_txt, 'dosbox_pure_mouse_input', 'true')
+            opt_txt = _set_ra_kv(opt_txt, 'dosbox_pure_auto_mapping', 'true')
+            opt_txt = _set_ra_kv(opt_txt, 'dosbox_pure_conf', 'inside')
+            opt_f.write_text(opt_txt, errors='surrogateescape')
+
+            core_cfg = dbp_dir / 'DOSBox-pure.cfg'
+            cc_txt = core_cfg.read_text(errors='surrogateescape') if core_cfg.is_file() else ''
+            cc_txt = _set_ra_kv(cc_txt, 'input_auto_mouse_grab', 'true')
+            core_cfg.write_text(cc_txt, errors='surrogateescape')
+
+            rom_path = (game or {}).get('path') or ''
+            if rom_path:
+                stem = Path(rom_path).stem
+                low_s = stem.lower()
+                # 513 = DOSBox-Pure "Mouse w/ Left Analog" (Left Stick = Mouse, B/A = L/R Click, D-Pad = Arrows);
+                # 1 = "[Auto]" DOS Joystick/Gamepad for arcade/flight titles (Mega Man X, FIFA, X-Wing)
+                is_joy_dos = any(k in low_s for k in ('mega man', 'megaman', 'fifa', 'x-wing', 'xwing'))
+                dev_p1 = '1' if is_joy_dos else '513'
+                rmp_dir = cfg_root / 'config/remaps/DOSBox-pure'
+                rmp_dir.mkdir(parents=True, exist_ok=True)
+                (rmp_dir / f'{stem}.rmp').write_text(f'input_libretro_device_p1 = "{dev_p1}"\n', encoding='utf-8')
+        except OSError:
+            pass
+    elif system == 'macintosh' and cfg_root.is_dir():
+        try:
+            mac_dir = cfg_root / 'config/Mini vMac'
+            mac_dir.mkdir(parents=True, exist_ok=True)
+            m_cfg = mac_dir / 'Mini vMac.cfg'
+            mc_txt = m_cfg.read_text(errors='surrogateescape') if m_cfg.is_file() else ''
+            mc_txt = _set_ra_kv(mc_txt, 'input_auto_mouse_grab', 'true')
+            m_cfg.write_text(mc_txt, errors='surrogateescape')
+            rmp_m = cfg_root / 'config/remaps/Mini vMac'
+            rmp_m.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            pass
+
     return {'shader_mode': smode, 'shader_path': spath, 'zerolag': zerolag, 'preemptive': preempt, 'autoresume': autoresume}
 
 
@@ -2291,12 +2378,15 @@ def load_rgb_thumb(image_path, tw=160, th=90):
     except Exception:
         pass
     if shutil.which('ffmpeg'):
-        res = subprocess.run(
-            ['ffmpeg', '-v', 'error', '-i', str(p), '-vf', f'scale={tw}:{th}', '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'],
-            capture_output=True, timeout=8,
-        )
-        if res.returncode == 0 and len(res.stdout) >= tw * th * 3:
-            return res.stdout[:tw * th * 3]
+        try:
+            res = subprocess.run(
+                ['ffmpeg', '-nostdin', '-v', 'error', '-i', str(p), '-vf', f'scale={tw}:{th}', '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'],
+                stdin=subprocess.DEVNULL, capture_output=True, timeout=5,
+            )
+            if res.returncode == 0 and len(res.stdout) >= tw * th * 3:
+                return res.stdout[:tw * th * 3]
+        except (OSError, subprocess.SubprocessError):
+            return None
     return None
 
 
@@ -2328,6 +2418,25 @@ class MomentTracker:
     """Captures rolling top-screen gameplay frames via `gamescopectl screenshot` while playing and commits
     the best non-menu pre-quit scene to `~/.local/state/tandem/moments/<gid>.jpg` when the game exits."""
 
+def _image_complete(path):
+    """Verify an asynchronously written screenshot file has flushed its full PNG IEND or JPEG EOI trailer."""
+    try:
+        sz = path.stat().st_size
+        if sz <= 2048:
+            return False
+        with path.open('rb') as f:
+            head = f.read(8)
+            f.seek(max(0, sz - 16))
+            tail = f.read(16)
+        if head == b'\x89PNG\r\n\x1a\n':
+            return tail.endswith(b'IEND\xaeB`\x82')
+        if head[:2] == b'\xff\xd8':
+            return tail.endswith(b'\xff\xd9')
+        return True
+    except OSError:
+        return False
+
+
 def capture_screen_frame(out_path, display=None, wayland='gamescope-0'):
     """Capture one screenshot frame into `out_path` using gamescopectl, Gamescope X11 active window, or x11grab."""
     out = Path(out_path)
@@ -2339,9 +2448,9 @@ def capture_screen_frame(out_path, display=None, wayland='gamescope-0'):
         env = {**base_env, 'WAYLAND_DISPLAY': wayland}
         try:
             subprocess.run(['gamescopectl', 'screenshot', str(out)], env=env,
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=4)
-            for _ in range(12):
-                if out.is_file() and out.stat().st_size > 2048:
+                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=4)
+            for _ in range(24):
+                if _image_complete(out):
                     return True
                 time.sleep(0.05)
         except Exception:
